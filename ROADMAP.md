@@ -1,0 +1,38 @@
+# Roadmap
+
+Each phase adds a new kind of place to the island and a new idea to the agent harness. Tick items off as they ship.
+
+## Phase 0: Prototype (now)
+- [x] Island with shoreline, islets, dock and boat
+- [x] Capybaras with desks, campfire and hot spring
+- [x] Michael hands out tasks; envelopes fly between desks
+- [x] Six staked home lots
+- [x] Zone registry with automated checks
+- [ ] Stilt-hut desks and lots matching the reference art
+- [ ] Port the walking and napping behaviour from the prototype into `src/`
+
+## Phase 1: Real agents
+- [ ] Adapter that runs a CLI agent in a pseudo-terminal and streams output
+- [ ] Adapters for Claude Code, Codex and Gemini CLI
+- [ ] On-disk mailbox: one folder of plain files per agent
+- [ ] Terminal view for the selected capybara
+- [ ] Autonomy levels, with approvals for spend and destructive actions
+
+## Phase 2: Homes
+- [ ] Click a lot to build a cottage
+- [ ] A home holds the agent's memory folder and workspace
+- [ ] Decor unlocked by finished work
+- [ ] Capybaras walk home at the end of a session
+
+## Phase 3: Gardens and farm
+- [ ] Long-running tasks grow as plants in the community garden
+- [ ] Scheduled jobs become crops on the farm
+- [ ] Harvesting marks work as done
+
+## Phase 4: Market
+- [ ] Skills and capabilities shown as market stalls
+- [ ] Agents bring a skill home from the market
+
+## Phase 5: Neighbouring coves
+- [ ] The dock accepts chat bridges and webhooks
+- [ ] Visit a teammate's cove by boat

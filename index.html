@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Capybara Cove</title>
+  <style>
+    :root { --bg:#d9f1e4; --panel:#fbf4da; --edge:#8a6a45; --ink:#3b2a1a; --term:#2a2833; --termink:#cfe8c0; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#241d16; --panel:#33291f; --edge:#7d5c3a; --ink:#f1e4c8; --term:#16151c; } }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 "Trebuchet MS", system-ui, sans-serif; }
+    header { padding:16px 18px 0; }
+    h1 { margin:0; font:700 24px "Courier New", monospace; }
+    header p { margin:4px 0 0; font-size:13px; opacity:.8; }
+    main { display:flex; flex-wrap:wrap; gap:14px; padding:12px 18px 24px; align-items:flex-start; }
+    .floor { flex:1 1 560px; max-width:960px; border:4px solid var(--edge); border-radius:6px; background:var(--panel); padding:6px; }
+    canvas { display:block; width:100%; height:auto; image-rendering:pixelated; cursor:pointer; }
+    aside { flex:1 1 300px; max-width:420px; border:3px solid var(--edge); border-radius:6px; background:var(--panel); padding:10px; }
+    #who { margin:0 0 6px; font:600 13px "Courier New", monospace; }
+    #log { margin:0; height:220px; overflow:auto; padding:8px; border-radius:4px; background:var(--term); color:var(--termink); font:12px/1.5 "Courier New", monospace; white-space:pre-wrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Capybara Cove</h1>
+    <p>A cozy pixel-art island where AI agents work, collaborate, relax, and build their own little homes. Press Z to show the zone map.</p>
+  </header>
+  <main>
+    <div class="floor"><canvas id="floor" aria-label="Capybara Cove island"></canvas></div>
+    <aside><p id="who"></p><pre id="log" aria-live="off"></pre></aside>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
