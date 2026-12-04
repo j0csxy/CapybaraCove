@@ -1,0 +1,1562 @@
+This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+assets/
+  third-party/
+    .gitkeep
+docs/
+  ARCHITECTURE.md
+  DESIGN.md
+  WORLD.md
+prototype/
+  capybara-cove.html
+scripts/
+  check-zones.ts
+src/
+  agents/
+    adapter.ts
+    roster.ts
+    types.ts
+  hive/
+    mailbox.ts
+  render/
+    capybara.ts
+    draw.ts
+    props.ts
+    scenery.ts
+  world/
+    decor.ts
+    island.ts
+    zones.ts
+  config.ts
+  main.ts
+  palette.ts
+.gitignore
+ASSETS.md
+CONTRIBUTING.md
+index.html
+LICENSE
+package.json
+README.md
+ROADMAP.md
+tsconfig.json
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="assets/third-party/.gitkeep">
+
+</file>
+
+<file path="docs/ARCHITECTURE.md">
+# Architecture
+
+Four layers, each replaceable on its own.
+
+```
+render      draws the world and the capybaras (Canvas 2D today)
+world       terrain + zone registry (what is where)
+agents      roster + adapters (what does the work)
+hive        mailbox, later memory and an event log (how agents talk)
+```
+
+## Agents and adapters
+
+An agent is a `AgentSpec` (name, role, hat, engine) plus an `AgentAdapter`. The adapter hides what powers the agent:
+
+```ts
+interface AgentAdapter {
+  engine: Engine;
+  start(agent: AgentSpec): void;
+  send(text: string): void;
+  stop(): void;
+  onOutput(cb: (line: string) => void): void;
+}
+```
+
+`SimulatedAdapter` fakes output for the demo. Real adapters will spawn a CLI in a pseudo-terminal and stream it through the same interface, so nothing in the renderer changes.
+
+## The hive
+
+Agents never call each other directly. They send a `Message` (`assign`, `handoff`, `question`, `done`) through the `Mailbox`. The renderer listens to `onSend` and draws a flying envelope between the two desks, so the picture always matches what really happened.
+
+Planned: one folder of plain files per agent (`inbox/`, `outbox/`, `memory/`), a router that moves messages, and an append-only event log. A single process writes, so there are no races.
+
+## Michael
+
+Michael is the only agent you brief. He reads requests, resolves routine ones himself, assigns work and escalates only what needs a human: spending, destructive actions and scope changes.
+
+## Safety
+
+Real agents will run commands on your machine, so the runtime should ship with these from the start:
+
+- Per-agent autonomy levels, with approvals for risky actions.
+- A circuit breaker that steers, constrains, then stops an agent that loops.
+- Secrets in a write-only store, never in logs or exported files.
+</file>
+
+<file path="docs/DESIGN.md">
+# Design
+
+## Look
+
+Soft pastel pixel art, top-down: minty water with darker teal shallows, cream sand, lime grass, and warm brown timber with stilt huts. The reference is a small island seen from above with chunky, stepped shorelines, little islets and seaweed.
+
+## Palette
+
+Defined in `src/palette.ts`. Use these tokens rather than raw hex values.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| waterDeep | #90d9bd / #96dcc2 | Open water, in a 16px checker |
+| waterShallow | #6fc4b3 / #76c9b8 | Darker band hugging the shore |
+| sand | #f4e4a4 | Beaches |
+| grass | #a9de7d / #b1e385 | Land |
+| wood | #6b4426 · #a97c50 · #c9a06a | Desks, docks, signs |
+| ink | #3b2a1a | Text on land |
+
+## Pixel rules
+
+- Draw at the logical size (480 x 336) and scale up with `image-rendering: pixelated`. Never draw at screen size.
+- Terrain uses 8px cells for a fine stepped coastline.
+- Use whole-pixel positions and no anti-aliasing.
+
+## Capybaras
+
+- About 16 x 15 px, drawn in `src/render/capybara.ts`.
+- Warm brown body, lighter belly, rosy cheek, dark outline.
+- Identity comes from the hat colour. Only Michael wears a crown.
+- Poses: work, walk, rest (sunk low, eyes closed).
+
+## Tone
+
+Cozy and unhurried. Capybaras nap, soak and visit their empty lots while they work. Labels use plain sentence case.
+</file>
+
+<file path="docs/WORLD.md">
+# The world
+
+The island is a 480 x 336 pixel canvas. `src/world/zones.ts` lists every place on it. Each zone has a kind, a status (`built` or `planned`) and a purpose in the agent harness.
+
+| Zone | Kind | Status | What it means for agents |
+| --- | --- | --- | --- |
+| The Office | office | built | The shared floor |
+| Desks and Michael's tent | desk | built | One terminal session each |
+| Hot spring | recreation | built | Context compaction: an agent soaks while its memory is summarised |
+| Campfire | recreation | built | Idle spot between tasks |
+| Dock | dock | built | Inbound chat, webhooks and visitors |
+| Home lots (x6) | home | planned | An agent's private workspace, memory and decor |
+| Community garden | garden | planned, provisional | Long-running tasks grow as plants |
+| Farm | farm | planned, provisional | Scheduled jobs come up as crops |
+| Market stall | market | planned, provisional | Skills and capabilities to browse and bring home |
+
+## Adding a place
+
+1. Add a `Zone` to `ZONES`. Set `provisional: true` if the position is a guess.
+2. Run `npm run check:zones`. It fails if the zone overlaps another, leaves the map, or sits in the water.
+3. Add a prop for it in `src/render/props.ts`, place it in `scenery.ts` from the zone's rectangle, and update this table.
+
+Purely decorative things (trees, rocks, flowers, palms, seaweed) live in `src/world/decor.ts`, and the same check confirms they stand on the right terrain.
+
+## Growth
+
+The island has room for about six homes along the south shore, a garden on the west side and a farm and market on the east. Beyond that, the four corner islets are the natural place for neighbouring coves.
+</file>
+
+<file path="prototype/capybara-cove.html">
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Capybara Cove</title>
+<style>
+:root{--bg:#d9f1e4;--panel:#fbf4da;--edge:#8a6a45;--ink:#3b2a1a;--mut:#6f5a40;--acc:#2c8a6e;--term:#2a2833;--termink:#cfe8c0;--sel:#f0e0a4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#241d16;--panel:#33291f;--edge:#7d5c3a;--ink:#f1e4c8;--mut:#b9a483;--term:#16151c;--termink:#bfe3b0;--sel:#4a3a28}}
+:root[data-theme="dark"]{--bg:#241d16;--panel:#33291f;--edge:#7d5c3a;--ink:#f1e4c8;--mut:#b9a483;--term:#16151c;--termink:#bfe3b0;--sel:#4a3a28}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 "Trebuchet MS","Segoe UI",system-ui,sans-serif;min-height:100%}
+header{padding:16px 18px 4px}
+h1{margin:0;font:700 24px/1.1 "Courier New",monospace;letter-spacing:-.5px}
+header p{margin:4px 0 0;color:var(--mut);font-size:13px}
+main{display:flex;flex-wrap:wrap;gap:14px;padding:12px 18px 24px;align-items:flex-start}
+.floor{flex:1 1 560px;max-width:960px;border:4px solid var(--edge);border-radius:6px;background:var(--panel);padding:6px}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated;cursor:pointer;border-radius:2px}
+aside{flex:1 1 300px;max-width:420px;display:flex;flex-direction:column;gap:12px}
+.box{border:3px solid var(--edge);border-radius:6px;background:var(--panel);padding:10px}
+.brief{display:flex;gap:6px}
+.brief input{flex:1;min-width:0;padding:8px;border:2px solid var(--edge);border-radius:4px;background:var(--bg);color:var(--ink);font:inherit}
+button{padding:8px 12px;border:2px solid var(--edge);border-radius:4px;background:var(--acc);color:#fff;font:700 14px inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,.row:focus-visible{outline:3px solid #c9a227;outline-offset:2px}
+.row{display:grid;grid-template-columns:12px 1fr;gap:2px 8px;padding:6px 8px;border-radius:4px;cursor:pointer;border:2px solid transparent}
+.row.on{background:var(--sel);border-color:var(--edge)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--acc);margin-top:5px}
+.dot.rest{background:#c9a227}.dot.walk{background:#4a86d8}
+.row small{color:var(--mut);margin-left:6px}
+.act{grid-column:2;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.g{grid-column:2;height:5px;background:var(--bg);border-radius:3px;overflow:hidden}
+.g i{display:block;height:100%;background:var(--acc)}
+#tt{font:600 13px "Courier New",monospace;margin:0 0 6px}
+#term{background:var(--term);color:var(--termink);font:12px/1.5 "Courier New",monospace;height:190px;overflow:auto;padding:8px;border-radius:4px;white-space:pre-wrap}
+@media (prefers-reduced-motion:reduce){canvas{cursor:default}}
+</style>
+</head>
+<body>
+<header>
+<h1>Capybara Cove</h1>
+<p>A cozy pixel-art island where AI agents work, collaborate, relax, and build their own little homes. Michael runs the floor. Click any capybara to read their terminal.</p>
+</header>
+<main>
+<div class="floor"><canvas id="c" width="480" height="336" aria-label="Capybara Cove island with capybara agents"></canvas></div>
+<aside>
+<div class="box">
+<div class="brief"><input id="in" placeholder="Brief Michael, e.g. Mochi fix the login bug" aria-label="Brief Michael"><button id="go">Send</button></div>
+</div>
+<div class="box" id="list" role="list"></div>
+<div class="box"><p id="tt"></p><div id="term" aria-live="off"></div></div>
+</aside>
+</main>
+<script>
+const W=480,H=336,OX=80,OY=48,T=16,cv=document.getElementById('c'),ctx=cv.getContext('2d');
+let seed=11;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const pick=a=>a[Math.random()*a.length|0];
+const R=(c,x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x|0,y|0,w,h)};
+
+/* ---------- static island ---------- */
+const map=document.createElement('canvas');map.width=W;map.height=H;const m=map.getContext('2d');
+const G=8,COLS=W/G,ROWS=H/G,coast=[],ISL=[[32,32,20],[448,30,18],[30,306,20],[452,308,16]];
+const S=(tx,ty)=>{const X=tx*G+4,Y=ty*G+4,dx=(X-W/2)/212,dy=(Y-H/2)/146;
+  let s=dx**4+dy**4+Math.sin(X/9.4+Y/17.8)*.09+Math.cos(X/26-Y/12.3)*.08+Math.sin(X/5.1-Y/7.3)*.025;
+  for(const [cx,cy,r] of ISL)s=Math.min(s,((X-cx)**2+(Y-cy)**2*1.2)/(r*r)+.5+Math.sin(X/6+Y/5)*.05);
+  return s};
+for(let ty=0;ty<ROWS;ty++)for(let tx=0;tx<COLS;tx++){
+  const s=S(tx,ty),a=((tx>>1)+(ty>>1))&1,d=s>1.5?0:s>1?1:s>.78?2:3;
+  R(m,tx*G,ty*G,G,G,d===0?(a?'#90d9bd':'#96dcc2'):d===1?(a?'#6fc4b3':'#76c9b8'):d===2?'#f4e4a4':(a?'#a9de7d':'#b1e385'));
+  for(let i=0;i<1;i++){const x=tx*G+(rnd()*6|0),y=ty*G+(rnd()*6|0);
+    d<2?R(m,x,y,3,1,'#b5ecd5'):d===2?R(m,x,y,2,1,'#e6cf8a'):R(m,x,y,1,2,'#8fcf66')}
+  if(d===1&&(S(tx-1,ty)<=1||S(tx+1,ty)<=1||S(tx,ty-1)<=1||S(tx,ty+1)<=1))coast.push([tx*G,ty*G]);
+}
+m.save();m.translate(OX,OY);
+const pine=(x,y)=>{R(m,x+3,y+12,3,4,'#7a4f2a');[[0,8,9],[1,4,7],[2,0,5]].forEach(([i,o,w])=>R(m,x+4-(w>>1),y+o,w,5,i%2?'#2f7d3e':'#3b9148'))};
+const rock=(x,y)=>{R(m,x,y+2,9,5,'#8d7fb0');R(m,x+1,y,6,4,'#b4a6d6');R(m,x+2,y+1,2,1,'#d6cdee')};
+const flower=(x,y,c)=>{R(m,x,y,2,2,c);R(m,x+1,y+2,1,2,'#3b8a3a')};
+[[24,24],[56,18],[8,70],[280,100],[296,60],[150,24],[8,150],[270,150],[200,30]].forEach(p=>pine(...p));
+[[84,40],[210,110],[16,110],[130,100],[290,30]].forEach(p=>rock(...p));
+[[70,100,'#f0a0c0'],[150,86,'#fff0a0'],[190,108,'#f0a0c0'],[250,100,'#fff'],[120,160,'#fff0a0'],[60,160,'#f0a0c0'],[36,102,'#fff']].forEach(p=>flower(...p));
+// hot spring
+R(m,228,24,52,32,'#b4a6d6');R(m,230,26,48,28,'#8d7fb0');R(m,232,28,44,24,'#6fc9bb');R(m,236,32,12,2,'#a4eadf');R(m,258,44,10,2,'#a4eadf');
+// michael's tent
+R(m,152,52,48,36,'#a97c50');R(m,156,48,40,6,'#c9a06a');R(m,164,66,24,22,'#5b3d22');R(m,168,70,16,18,'#2b1c10');R(m,170,40,2,10,'#7a4f2a');R(m,172,40,8,5,'#e0607e');
+// desks
+const DESKS=[[32,52],[96,52],[32,116],[96,116],[160,128]];
+DESKS.forEach(([x,y])=>{R(m,x,y,26,14,'#6b4426');R(m,x+1,y+1,24,10,'#b98a54');R(m,x+1,y+11,24,2,'#8c5e34');R(m,x+8,y-6,10,7,'#2d2b35');R(m,x+9,y-5,8,5,'#5fd08a')});
+R(m,222,128,36,4,'#4a3320'); // fire logs
+// chest
+R(m,276,130,14,10,'#7a4f2a');R(m,276,130,14,4,'#a97c50');R(m,282,133,2,3,'#f2c230');
+m.restore();
+const NAMES=['Michael','Mochi','Biscuit','Pudding','Kiwi','Yuzu'],LOTS=[];
+for(let i=0;i<6;i++){
+  const x=92+i*52,y=250;LOTS.push([x,y]);
+  R(m,x,y,32,22,'#b88c58');R(m,x+1,y+1,30,20,'#d8b57c');
+  [[0,0],[30,0],[0,20],[30,20]].forEach(([p,q])=>R(m,x+p-1,y+q-1,3,3,'#7a4f2a'));
+  m.fillStyle='rgba(255,255,255,.6)';
+  for(let k=0;k<10;k++){m.fillRect(x+6+k,y+9-(k>>1),1,1);m.fillRect(x+25-k,y+9-(k>>1),1,1)}
+  for(let k=0;k<9;k+=3){m.fillRect(x+6,y+10+k,1,2);m.fillRect(x+25,y+10+k,1,2)}
+  for(let k=0;k<20;k+=4)m.fillRect(x+6+k,y+19,2,1);
+  R(m,x+3,y+22,26,8,'#7a4f2a');R(m,x+4,y+23,24,6,'#a97c50');
+  m.fillStyle='#fff';m.font='bold 6px monospace';m.textAlign='center';m.fillText(NAMES[i],x+16,y+28.5);
+}
+// dock
+R(m,436,186,44,12,'#6b4426');R(m,436,187,44,10,'#b98a54');for(let k=0;k<44;k+=6)R(m,436+k,187,1,10,'#8c5e34');
+[[440,184],[440,196],[470,184],[470,196]].forEach(([p,q])=>R(m,p,q,3,3,'#4a3320'));
+// shoreline trees, rocks, flowers
+[[44,118],[40,176],[52,222],[420,96],[428,150],[410,226],[130,42],[200,40],[300,40],[350,44]].forEach(p=>pine(...p));
+[[60,80],[396,236]].forEach(p=>rock(...p));
+const palm=(x,y)=>{R(m,x+3,y+4,2,9,'#a0703c');R(m,x-2,y+1,12,3,'#3fa05a');R(m,x+1,y-2,6,3,'#5cc46e');R(m,x-1,y+3,3,2,'#3fa05a');R(m,x+6,y+3,3,2,'#3fa05a')};
+const weed=(x,y)=>{R(m,x,y+4,10,3,'#c4eed3');R(m,x+1,y,2,5,'#78c850');R(m,x+4,y-2,2,7,'#a6e060');R(m,x+7,y+1,2,4,'#78c850')};
+[[29,24],[445,22],[27,298],[449,300]].forEach(p=>palm(...p));
+[[10,120],[12,200],[468,120],[466,236],[120,10],[372,8],[14,250],[10,70]].forEach(p=>weed(...p));
+[[84,236,'#f0a0c0'],[300,238,'#fff0a0'],[388,240,'#fff']].forEach(p=>flower(...p));
+// map title
+m.fillStyle='#1f5f51';m.textAlign='center';m.font='bold 14px "Courier New",monospace';m.shadowColor='#d8f8e8';m.shadowOffsetY=1;m.fillText('Capybara Cove',W/2,17);m.shadowColor='transparent';
+
+/* ---------- agents ---------- */
+const TASKS=['refactoring auth middleware','writing unit tests','reviewing PR #214','updating the docs','fixing flaky CI','profiling the render loop','migrating the schema','triaging issues'];
+const LINES=['read src/app/router.ts','edit src/lib/session.ts (+14 -3)','run npm test  ->  42 passed','grep "TODO" src/  ->  7 hits','git diff --stat  ->  3 files','read docs/ARCHITECTURE.md','memory: recalled "session bug"','edit test/auth.spec.ts (+31)','lint: 0 problems','plan: next, wire the mailbox'];
+const A=[
+ {n:'Michael',r:'orchestrator · your clone',hat:'#f2c230',boss:1,sx:176,sy:98},
+ {n:'Mochi',r:'claude · frontend',hat:'#e0607e'},
+ {n:'Biscuit',r:'codex · backend',hat:'#4a86d8'},
+ {n:'Pudding',r:'gemini · tests',hat:'#d8892e'},
+ {n:'Kiwi',r:'claude · review',hat:'#58b585'},
+ {n:'Yuzu',r:'local model · docs',hat:'#9b6bd0'}
+];
+const BOSS=A[0],WK=A.slice(1);
+WK.forEach((a,i)=>{a.sx=DESKS[i][0]+13;a.sy=DESKS[i][1]+30});
+A.forEach((a,i)=>{Object.assign(a,{x:a.sx,y:a.sy,face:1,state:'work',timer:60+i*40,log:[],ctx:8+Math.random()*50,f:0,off:i*17,status:'getting settled',carry:0});log(a,'# session started, memory loaded')});
+function log(a,t){a.log.push(t);if(a.log.length>60)a.log.shift();if(a===sel)drawTerm()}
+function setTask(a,t){a.status=t;log(a,'$ '+t)}
+setTask(BOSS,'routing the floor');BOSS.status='routing the floor';
+
+function go(a,x,y,cb){a.tx=x;a.ty=y;a.path=1;a.arrive=cb}
+function msg(a,o){log(a,'-> '+o.n+': handoff note');log(o,'<- '+a.n+': handoff note')}
+const envs=[];
+function dispatch(o,task,from){
+  from=from||BOSS;
+  envs.push({x0:from.x,y0:from.y-14,x1:o.sx,y1:o.sy-14,t:0,done(){setTask(o,task);log(o,'<- Michael: '+task);log(BOSS,'-> '+o.n+': '+task);o.timer=420}});
+}
+function plan(a){
+  if(a.boss){a.timer=280+Math.random()*200|0;dispatch(pick(WK),pick(TASKS));return}
+  const r=Math.random();
+  if(r<.5){setTask(a,pick(TASKS));a.timer=300+Math.random()*300|0}
+  else if(r<.8){
+    const o=pick(WK.filter(w=>w!==a));a.state='walk';a.carry=1;a.status='delivering a note to '+o.n;
+    go(a,o.sx-18,o.sy,()=>{a.carry=0;msg(a,o);go(a,a.sx,a.sy,()=>{a.state='work';a.status='back at the desk';a.timer=240})});
+  }else{
+    if(Math.random()<.5){const h=LOTS[A.indexOf(a)];a.state='walk';a.status='visiting the empty lot';go(a,h[0]+16-OX,h[1]+16-OY,()=>{a.state='rest';a.home=1;a.status='dreaming of a home here';log(a,'# idle, picturing the house on lot '+(A.indexOf(a)+1));a.timer=320});return}
+    a.state='walk';a.status='heading to the fire';
+    go(a,232+Math.random()*16,148+Math.random()*10,()=>{a.state='rest';a.status='napping by the fire';log(a,'# idle, context saved to memory');a.timer=320});
+  }
+}
+function tick(a){
+  a.f++;
+  if(a.path){
+    const dx=a.tx-a.x,dy=a.ty-a.y,d=Math.hypot(dx,dy);
+    if(d<1){a.x=a.tx;a.y=a.ty;a.path=0;const cb=a.arrive;a.arrive=null;cb&&cb()}
+    else{a.x+=dx/d*.55;a.y+=dy/d*.55;if(Math.abs(dx)>.3)a.face=dx>0?1:-1}
+    return;
+  }
+  if(--a.timer>0){
+    if(a.state==='work'){
+      if(a.f%110===a.off%110)log(a,pick(LINES));
+      a.ctx+=.012;if(a.ctx>96){a.ctx=9;log(a,'# compacted context, handoff.md written')}
+    }
+    return;
+  }
+  if(a.state==='rest'){a.home=0;a.state='walk';a.status='back to work';go(a,a.sx,a.sy,()=>{a.state='work';a.timer=200;a.face=1})}
+  else plan(a);
+}
+
+/* ---------- drawing ---------- */
+function capy(a){
+  const pose=a.state,f=(a.f>>3)&1,x=Math.round(a.x),y=Math.round(a.y);
+  const O='#6b4426',B='#b98a54',L='#d6ad77',D='#8c5e34',lo=pose==='rest'?2:0,bob=pose==='walk'&&f?-1:0,lg=pose==='walk'?(f?1:-1):0;
+  ctx.save();ctx.translate(x,y);ctx.scale(a.face,1);
+  R(ctx,-8,0,16,2,'rgba(0,0,0,.2)');
+  R(ctx,-6+lg,-3,3,3,D);R(ctx,3-lg,-3,3,3,D);
+  R(ctx,-8,-11+lo,16,9-lo,O);R(ctx,-7,-10+lo,14,7-lo,B);R(ctx,-6,-5,12,2,L);
+  const h=lo+bob;
+  R(ctx,3,-13+h,8,8,O);R(ctx,4,-12+h,6,6,B);R(ctx,8,-10+h,3,4,D);R(ctx,10,-10+h,1,1,'#2a1810');R(ctx,4,-14+h,2,2,D);
+  pose==='rest'?R(ctx,6,-9+h,2,1,'#2a1810'):R(ctx,7,-10+h,1,2,'#2a1810');
+  R(ctx,6,-7+h,2,1,'#e59a8a');
+  R(ctx,4,-15+h,5,2,a.hat);
+  if(a.boss){[4,6,8].forEach(k=>R(ctx,k,-17+h,1,2,a.hat))}
+  ctx.restore();
+  if(a.carry)envelope(x-4,y-22);
+  if(pose==='work'&&!a.boss&&!a.path){const k=(a.f>>4)%3;R(ctx,x-5,y-24,14,7,'#fff');R(ctx,x-3,y-17,3,2,'#fff');for(let i=0;i<3;i++)R(ctx,x-3+i*4,y-21,2,2,i===k?'#3b2a1a':'#c9b99a')}
+  if(pose==='rest'&&a.home){bubbleHouse(x,y)}else if(pose==='rest'){const t=(a.f>>5)%3;ctx.fillStyle='#fff';ctx.font='bold 7px monospace';ctx.fillText('z',x+6+t*2,y-18-t*3);if(t>0)ctx.fillText('z',x+10+t,y-24-t*2)}
+  if(a===sel){ctx.strokeStyle='#f2c230';ctx.lineWidth=1;ctx.strokeRect(x-11.5,y-20.5,23,23)}
+}
+function envelope(x,y){R(ctx,x,y,8,6,'#fffaf0');R(ctx,x,y,8,1,'#d9534f');R(ctx,x+3,y+1,2,2,'#d9534f')}
+function fire(t){
+  const x=236,y=118,k=(t>>3)%3;
+  R(ctx,x,y+8,16,3,'#6b4426');
+  R(ctx,x+4,y+2-k,8,8+k,'#e8782c');R(ctx,x+6,y-1-k,4,8+k,'#f2c230');R(ctx,x+7,y+3,2,4,'#fff3b0');
+}
+function steam(t){for(let i=0;i<3;i++){const p=((t/2+i*30)%90)/90;ctx.globalAlpha=.55*(1-p);R(ctx,236+i*14+Math.sin(p*6+i)*3,30-p*18,3,3,'#fff')}ctx.globalAlpha=1}
+// capybara in the spring
+function springCapy(t){const b=Math.sin(t/40)>0?0:1;
+  R(ctx,244,34+b,16,8,'#6b4426');R(ctx,245,35+b,14,6,'#b98a54');R(ctx,255,31+b,8,7,'#6b4426');R(ctx,256,32+b,6,5,'#b98a54');R(ctx,259,34+b,2,1,'#2a1810');R(ctx,256,29+b,5,3,'#f2c230');
+  R(ctx,262,28,3,3,'#ffcf40');R(ctx,263,27,1,1,'#3b8a3a');R(ctx,238,42,26,3,'rgba(111,201,187,.8)')}
+
+function foam(t){coast.forEach(([x,y])=>{const ph=((t>>4)+((x+y)>>4))&1,o=(x*7+y*3)%9;R(ctx,x+2+o+ph*4,y+4+ph*5,5,1,'rgba(232,253,242,.9)')})}
+function boat(t){const b=Math.sin(t/30)>0?0:1;R(ctx,456,206+b,22,5,'#6b4426');R(ctx,458,204+b,18,3,'#a97c50');R(ctx,466,192+b,2,12,'#7a4f2a');R(ctx,468,193+b,9,9,'#fffaf0');R(ctx,468,193+b,9,1,'#e0607e')}
+function bubbleHouse(x,y){R(ctx,x-6,y-34,14,12,'#fff');R(ctx,x,y-22,2,2,'#fff');R(ctx,x-2,y-32,6,2,'#e0607e');R(ctx,x-3,y-30,8,5,'#d8b57c');R(ctx,x,y-28,2,3,'#6b4426')}
+function fins(t){[0,150].forEach((o,i)=>{const x=60+((t*.35+o)%360),y=327+Math.sin(t/18+i*2)*1.5;R(ctx,x,y,2,5,'#33506a');R(ctx,x+2,y+2,3,3,'#33506a');R(ctx,x-3,y+5,10,1,'rgba(255,255,255,.6)')})}
+let sel=BOSS,frame=0;
+function draw(){
+  frame++;
+  ctx.drawImage(map,0,0);foam(frame);boat(frame);fins(frame);ctx.save();ctx.translate(OX,OY);
+  fire(frame);steam(frame);springCapy(frame);
+  A.forEach(tick);
+  [...A].sort((a,b)=>a.y-b.y).forEach(capy);
+  for(let i=envs.length-1;i>=0;i--){
+    const e=envs[i];e.t+=.015;const t=Math.min(e.t,1);
+    envelope(e.x0+(e.x1-e.x0)*t-4,e.y0+(e.y1-e.y0)*t-Math.sin(Math.PI*t)*22);
+    if(e.t>=1){e.done();envs.splice(i,1)}
+  }
+  ctx.restore();if(frame%15===0)refresh();
+  requestAnimationFrame(draw);
+}
+
+/* ---------- panel ---------- */
+const list=document.getElementById('list'),term=document.getElementById('term'),tt=document.getElementById('tt');
+A.forEach(a=>{
+  const d=document.createElement('div');d.className='row';d.tabIndex=0;d.setAttribute('role','listitem');
+  d.innerHTML='<span class="dot"></span><div><b>'+a.n+'</b><small>'+a.r+'</small></div><div class="act"></div><div class="g"><i></i></div>';
+  d.onclick=()=>choose(a);d.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(a)}};
+  a.el=d;list.appendChild(d);
+});
+function choose(a){sel=a;drawTerm();refresh()}
+function refresh(){A.forEach(a=>{
+  a.el.classList.toggle('on',a===sel);
+  a.el.querySelector('.dot').className='dot '+(a.state==='rest'?'rest':a.state==='walk'?'walk':'');
+  a.el.querySelector('.act').textContent=a.status;
+  a.el.querySelector('i').style.width=Math.min(100,a.ctx)+'%';
+})}
+function drawTerm(){tt.textContent=sel.n+' · '+sel.r;term.textContent=sel.log.join('\n');term.scrollTop=term.scrollHeight}
+cv.addEventListener('click',e=>{
+  const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W-OX,y=(e.clientY-r.top)/r.height*H-OY;
+  let best=null,bd=18;A.forEach(a=>{const d=Math.hypot(a.x-x,a.y-8-y);if(d<bd){bd=d;best=a}});
+  if(best)choose(best);
+});
+function brief(){
+  const i=document.getElementById('in'),v=i.value.trim();if(!v)return;
+  const o=WK.find(w=>v.toLowerCase().includes(w.n.toLowerCase()))||pick(WK);
+  dispatch(o,v.replace(new RegExp(o.n,'i'),'').trim()||v);i.value='';choose(o);
+}
+document.getElementById('go').onclick=brief;
+document.getElementById('in').onkeydown=e=>{if(e.key==='Enter')brief()};
+choose(BOSS);draw();
+</script>
+</body>
+</html>
+</file>
+
+<file path="scripts/check-zones.ts">
+import { WORLD } from '../src/config';
+import { Cell, generateIsland, kindAt } from '../src/world/island';
+import { FLOWERS, PALMS, PINES, ROCKS, WEEDS } from '../src/world/decor';
+import { ZONES, findOverlaps } from '../src/world/zones';
+
+const island = generateIsland();
+const landShare = (r: { x: number; y: number; w: number; h: number }): number => {
+  const g = WORLD.cell;
+  let land = 0;
+  let total = 0;
+  for (let y = r.y; y < r.y + r.h; y += g / 2) {
+    for (let x = r.x; x < r.x + r.w; x += g / 2) {
+      const c = Math.min(island.cols - 1, Math.floor(x / g));
+      const row = Math.min(island.rows - 1, Math.floor(y / g));
+      total++;
+      if (island.cells[row * island.cols + c] >= Cell.Sand) land++;
+    }
+  }
+  return land / total;
+};
+
+const overlaps = findOverlaps();
+const outside = ZONES.filter((z) => z.rect.x < 0 || z.rect.y < 0 || z.rect.x + z.rect.w > WORLD.width || z.rect.y + z.rect.h > WORLD.height);
+// The dock is meant to reach into the water.
+const wet = ZONES.filter((z) => z.kind !== 'dock' && landShare(z.rect) < 0.9);
+
+const badDecor: string[] = [];
+const onLand = (name: string, list: ReadonlyArray<readonly [number, number, ...unknown[]]>, dx: number, dy: number): void =>
+  list.forEach(([x, y]) => { if (kindAt(island, x + dx, y + dy) < Cell.Sand) badDecor.push(`${name} at (${x},${y}) is in the water`); });
+onLand('pine', PINES, 4, 14);
+onLand('rock', ROCKS, 4, 4);
+onLand('flower', FLOWERS, 1, 2);
+onLand('palm', PALMS, 4, 12);
+WEEDS.forEach(([x, y]) => { if (kindAt(island, x + 5, y + 5) >= Cell.Sand) badDecor.push(`weed at (${x},${y}) is on land`); });
+
+for (const msg of badDecor) console.error(msg);
+for (const [a, b] of overlaps) console.error(`overlap: ${a} <-> ${b}`);
+for (const z of outside) console.error(`outside world: ${z.id}`);
+for (const z of wet) console.error(`not on land: ${z.id} (${Math.round(landShare(z.rect) * 100)}% land)`);
+if (overlaps.length || outside.length || wet.length || badDecor.length) process.exit(1);
+console.log(`${ZONES.length} zones OK (${ZONES.filter((z) => z.status === 'planned').length} planned)`);
+</file>
+
+<file path="src/agents/adapter.ts">
+import type { AgentSpec, Engine } from './types';
+
+/**
+ * An adapter is the seam between the island and whatever actually does the work.
+ * Today there is only a simulated adapter. Real ones (Claude Code, Codex, Gemini CLI)
+ * will spawn a terminal process and stream its output through the same interface.
+ */
+export interface AgentAdapter {
+  readonly engine: Engine;
+  start(agent: AgentSpec): void;
+  send(text: string): void;
+  stop(): void;
+  onOutput(cb: (line: string) => void): void;
+}
+
+const TASKS = ['refactoring auth middleware', 'writing unit tests', 'reviewing PR #214', 'updating the docs', 'fixing flaky CI', 'profiling the render loop'];
+const LINES = ['read src/app/router.ts', 'edit src/lib/session.ts (+14 -3)', 'run npm test -> 42 passed', 'git diff --stat -> 3 files', 'memory: recalled "session bug"', 'lint: 0 problems'];
+const pick = <T,>(a: readonly T[]): T => a[Math.floor(Math.random() * a.length)];
+
+export class SimulatedAdapter implements AgentAdapter {
+  readonly engine: Engine = 'simulated';
+  private listeners: Array<(line: string) => void> = [];
+  private timer: ReturnType<typeof setInterval> | undefined;
+
+  start(agent: AgentSpec): void {
+    this.emit(`# ${agent.name} (${agent.role}) clocked in`);
+    this.timer = setInterval(() => this.emit(pick(LINES)), 2500 + Math.random() * 2500);
+  }
+  send(text: string): void { this.emit(`$ ${text}`); }
+  stop(): void { if (this.timer) clearInterval(this.timer); }
+  onOutput(cb: (line: string) => void): void { this.listeners.push(cb); }
+  private emit(line: string): void { this.listeners.forEach((l) => l(line)); }
+}
+
+export const randomTask = (): string => pick(TASKS);
+</file>
+
+<file path="src/agents/roster.ts">
+import type { AgentSpec } from './types';
+
+export const ROSTER: readonly AgentSpec[] = [
+  { id: 'michael', name: 'Michael', role: 'orchestrator', engine: 'simulated', hat: '#f2c230', orchestrator: true },
+  { id: 'mochi', name: 'Mochi', role: 'frontend', engine: 'simulated', hat: '#e0607e' },
+  { id: 'biscuit', name: 'Biscuit', role: 'backend', engine: 'simulated', hat: '#4a86d8' },
+  { id: 'pudding', name: 'Pudding', role: 'tests', engine: 'simulated', hat: '#d8892e' },
+  { id: 'kiwi', name: 'Kiwi', role: 'review', engine: 'simulated', hat: '#58b585' },
+  { id: 'yuzu', name: 'Yuzu', role: 'docs', engine: 'simulated', hat: '#9b6bd0' },
+];
+</file>
+
+<file path="src/agents/types.ts">
+/** Which tool powers an agent. Only `simulated` exists today. */
+export type Engine = 'simulated' | 'claude-code' | 'codex' | 'gemini-cli' | 'custom';
+
+export type AgentState = 'work' | 'walk' | 'rest';
+
+export interface AgentSpec {
+  id: string;
+  name: string;
+  role: string;
+  engine: Engine;
+  /** Hat colour, the quickest way to tell capybaras apart. */
+  hat: string;
+  /** Only the orchestrator wears a crown. */
+  orchestrator?: boolean;
+}
+</file>
+
+<file path="src/hive/mailbox.ts">
+export type MessageKind = 'assign' | 'handoff' | 'question' | 'done';
+
+export interface Message {
+  id: number;
+  from: string;
+  to: string;
+  kind: MessageKind;
+  body: string;
+  at: number;
+}
+
+type Listener = (m: Message) => void;
+
+/** In-memory mailbox. The on-disk version (plain files per agent) comes with the real runtime. */
+export class Mailbox {
+  private inboxes = new Map<string, Message[]>();
+  private listeners = new Set<Listener>();
+  private next = 1;
+
+  send(from: string, to: string, kind: MessageKind, body: string): Message {
+    const m: Message = { id: this.next++, from, to, kind, body, at: Date.now() };
+    const box = this.inboxes.get(to) ?? [];
+    box.push(m);
+    this.inboxes.set(to, box);
+    this.listeners.forEach((l) => l(m));
+    return m;
+  }
+
+  /** Return and clear an agent's unread messages. */
+  drain(agentId: string): Message[] {
+    const box = this.inboxes.get(agentId) ?? [];
+    this.inboxes.set(agentId, []);
+    return box;
+  }
+
+  peek(agentId: string): readonly Message[] { return this.inboxes.get(agentId) ?? []; }
+
+  /** Subscribe to every message sent. Returns an unsubscribe function. */
+  onSend(l: Listener): () => void {
+    this.listeners.add(l);
+    return () => this.listeners.delete(l);
+  }
+}
+</file>
+
+<file path="src/render/capybara.ts">
+import { PALETTE } from '../palette';
+import type { AgentState } from '../agents/types';
+import { px } from './draw';
+
+export interface CapyDraw {
+  x: number;
+  y: number;
+  face: 1 | -1;
+  pose: AgentState;
+  hat: string;
+  crown?: boolean;
+  frame: number;
+}
+
+/** Draw one capybara with its feet at (x, y). */
+export function drawCapybara(ctx: CanvasRenderingContext2D, d: CapyDraw): void {
+  const P = PALETTE.capybara;
+  const step = (d.frame >> 3) & 1;
+  const sink = d.pose === 'rest' ? 2 : 0;
+  const bob = d.pose === 'walk' && step ? -1 : 0;
+  const leg = d.pose === 'walk' ? (step ? 1 : -1) : 0;
+  const h = sink + bob;
+  ctx.save();
+  ctx.translate(Math.round(d.x), Math.round(d.y));
+  ctx.scale(d.face, 1);
+  px(ctx, -8, 0, 16, 2, 'rgba(0,0,0,.2)');
+  px(ctx, -6 + leg, -3, 3, 3, P.leg);
+  px(ctx, 3 - leg, -3, 3, 3, P.leg);
+  px(ctx, -8, -11 + sink, 16, 9 - sink, P.outline);
+  px(ctx, -7, -10 + sink, 14, 7 - sink, P.body);
+  px(ctx, -6, -5, 12, 2, P.belly);
+  px(ctx, 3, -13 + h, 8, 8, P.outline);
+  px(ctx, 4, -12 + h, 6, 6, P.body);
+  px(ctx, 8, -10 + h, 3, 4, P.leg);
+  px(ctx, 10, -10 + h, 1, 1, P.eye);
+  px(ctx, 4, -14 + h, 2, 2, P.leg);
+  if (d.pose === 'rest') px(ctx, 6, -9 + h, 2, 1, P.eye);
+  else px(ctx, 7, -10 + h, 1, 2, P.eye);
+  px(ctx, 6, -7 + h, 2, 1, P.blush);
+  px(ctx, 4, -15 + h, 5, 2, d.hat);
+  if (d.crown) for (const k of [4, 6, 8]) px(ctx, k, -17 + h, 1, 2, d.hat);
+  ctx.restore();
+}
+</file>
+
+<file path="src/render/draw.ts">
+export type Ctx = CanvasRenderingContext2D;
+
+/** Fill a rectangle on whole pixels. */
+export const px = (ctx: Ctx, x: number, y: number, w: number, h: number, c: string): void => {
+  ctx.fillStyle = c;
+  ctx.fillRect(Math.round(x), Math.round(y), w, h);
+};
+</file>
+
+<file path="src/render/props.ts">
+import { PALETTE } from '../palette';
+import type { Rect } from '../world/zones';
+import { px, type Ctx } from './draw';
+
+const W = PALETTE.wood;
+const ROOF = '#5b3a1f';
+
+export function pine(ctx: Ctx, x: number, y: number): void {
+  px(ctx, x + 3, y + 12, 3, 4, '#7a4f2a');
+  ([[0, 8, 9], [1, 4, 7], [2, 0, 5]] as const).forEach(([i, o, w]) => px(ctx, x + 4 - (w >> 1), y + o, w, 5, i % 2 ? '#3f9a52' : '#52b061'));
+}
+
+export function rock(ctx: Ctx, x: number, y: number): void {
+  px(ctx, x, y + 2, 9, 5, '#8d7fb0');
+  px(ctx, x + 1, y, 6, 4, '#b4a6d6');
+  px(ctx, x + 2, y + 1, 2, 1, '#d6cdee');
+}
+
+export function flower(ctx: Ctx, x: number, y: number, c: string): void {
+  px(ctx, x, y, 2, 2, c);
+  px(ctx, x + 1, y + 2, 1, 2, '#3b8a3a');
+}
+
+export function palm(ctx: Ctx, x: number, y: number): void {
+  px(ctx, x + 3, y + 4, 2, 9, '#a0703c');
+  px(ctx, x - 2, y + 1, 12, 3, '#3fa05a');
+  px(ctx, x + 1, y - 2, 6, 3, '#5cc46e');
+  px(ctx, x - 1, y + 3, 3, 2, '#3fa05a');
+  px(ctx, x + 6, y + 3, 3, 2, '#3fa05a');
+}
+
+export function weed(ctx: Ctx, x: number, y: number): void {
+  px(ctx, x, y + 4, 10, 3, '#c4eed3');
+  px(ctx, x + 1, y, 2, 5, '#78c850');
+  px(ctx, x + 4, y - 2, 2, 7, '#a6e060');
+  px(ctx, x + 7, y + 1, 2, 4, '#78c850');
+}
+
+export function chest(ctx: Ctx, x: number, y: number): void {
+  px(ctx, x, y, 14, 10, '#7a4f2a');
+  px(ctx, x, y, 14, 4, W.mid);
+  px(ctx, x + 6, y + 3, 2, 3, '#f2c230');
+}
+
+/** A desk on stilts under a little roof, with a glowing screen. */
+export function stiltDesk(ctx: Ctx, r: Rect): void {
+  const { x, y } = r;
+  px(ctx, x - 1, y + 20, 28, 2, 'rgba(80,60,30,.25)');
+  px(ctx, x + 1, y + 12, 3, 8, W.dark);
+  px(ctx, x + 22, y + 12, 3, 8, W.dark);
+  px(ctx, x + 4, y + 17, 18, 1, '#8c5e34');
+  px(ctx, x, y + 2, 26, 11, W.dark);
+  px(ctx, x + 1, y + 3, 24, 8, W.light);
+  px(ctx, x + 1, y + 7, 24, 1, W.mid);
+  px(ctx, x, y - 10, 2, 12, W.dark);
+  px(ctx, x + 24, y - 10, 2, 12, W.dark);
+  px(ctx, x + 8, y - 5, 10, 7, '#2d2b35');
+  px(ctx, x + 9, y - 4, 8, 5, '#5fd08a');
+  px(ctx, x - 2, y - 13, 30, 4, ROOF);
+  px(ctx, x - 2, y - 13, 30, 1, W.mid);
+}
+
+/** The orchestrator's tent, with a pink flag. */
+export function tent(ctx: Ctx, r: Rect): void {
+  const { x, y } = r;
+  px(ctx, x, y, 48, 36, W.mid);
+  px(ctx, x + 4, y - 4, 40, 6, W.light);
+  px(ctx, x + 12, y + 14, 24, 22, '#5b3d22');
+  px(ctx, x + 16, y + 18, 16, 18, '#2b1c10');
+  px(ctx, x + 18, y - 12, 2, 10, W.dark);
+  px(ctx, x + 20, y - 12, 8, 5, '#e0607e');
+}
+
+/** An empty home lot: staked dirt, a blueprint of the future house and a name sign. */
+export function lot(ctx: Ctx, r: Rect, label: string): void {
+  const { x, y } = r;
+  px(ctx, x, y, 32, 22, '#b88c58');
+  px(ctx, x + 1, y + 1, 30, 20, '#d8b57c');
+  for (const [p, q] of [[0, 0], [30, 0], [0, 20], [30, 20]]) px(ctx, x + p - 1, y + q - 1, 3, 3, W.dark);
+  const line = 'rgba(255,255,255,.6)';
+  for (let k = 0; k < 10; k++) { px(ctx, x + 6 + k, y + 9 - (k >> 1), 1, 1, line); px(ctx, x + 25 - k, y + 9 - (k >> 1), 1, 1, line); }
+  for (let k = 0; k < 9; k += 3) { px(ctx, x + 6, y + 10 + k, 1, 2, line); px(ctx, x + 25, y + 10 + k, 1, 2, line); }
+  for (let k = 0; k < 20; k += 4) px(ctx, x + 6 + k, y + 19, 2, 1, line);
+  px(ctx, x + 3, y + 22, 26, 8, W.dark);
+  px(ctx, x + 4, y + 23, 24, 6, '#7a4f2a');
+  ctx.fillStyle = '#fff6d8';
+  ctx.font = 'bold 6px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(label, x + 16, y + 28.5);
+}
+
+export function dock(ctx: Ctx, r: Rect): void {
+  const { x, y } = r;
+  px(ctx, x, y, 44, 12, W.dark);
+  px(ctx, x, y + 1, 44, 10, '#b98a54');
+  for (let k = 0; k < 44; k += 6) px(ctx, x + k, y + 1, 1, 10, '#8c5e34');
+  for (const [p, q] of [[4, -2], [4, 10], [34, -2], [34, 10]]) px(ctx, x + p, y + q, 3, 3, '#4a3320');
+}
+
+/** Lavender-rimmed hot spring. */
+export function spring(ctx: Ctx, r: Rect): void {
+  const { x, y } = r;
+  px(ctx, x, y, 52, 32, '#b4a6d6');
+  px(ctx, x + 2, y + 2, 48, 28, '#8d7fb0');
+  px(ctx, x + 4, y + 4, 44, 24, '#6fc9bb');
+  px(ctx, x + 8, y + 8, 12, 2, '#a4eadf');
+  px(ctx, x + 30, y + 20, 10, 2, '#a4eadf');
+}
+
+export function campfireLogs(ctx: Ctx, r: Rect): void {
+  px(ctx, r.x, r.y + 10, 36, 4, '#4a3320');
+}
+</file>
+
+<file path="src/render/scenery.ts">
+import { WORLD } from '../config';
+import { PALETTE } from '../palette';
+import { ROSTER } from '../agents/roster';
+import { CHEST, FLOWERS, PALMS, PINES, ROCKS, WEEDS } from '../world/decor';
+import { zoneById, ZONES, type Rect } from '../world/zones';
+import { px, type Ctx } from './draw';
+import * as prop from './props';
+
+const need = (id: string): Rect => {
+  const z = zoneById(id);
+  if (!z) throw new Error(`Missing zone: ${id}`);
+  return z.rect;
+};
+
+/** Everything that never moves. Paint once on top of the terrain. */
+export function paintScenery(ctx: Ctx): void {
+  PINES.forEach(([x, y]) => prop.pine(ctx, x, y));
+  ROCKS.forEach(([x, y]) => prop.rock(ctx, x, y));
+  FLOWERS.forEach(([x, y, c]) => prop.flower(ctx, x, y, c));
+  PALMS.forEach(([x, y]) => prop.palm(ctx, x, y));
+  WEEDS.forEach(([x, y]) => prop.weed(ctx, x, y));
+  prop.chest(ctx, CHEST[0], CHEST[1]);
+
+  prop.spring(ctx, need('hot-spring'));
+  prop.campfireLogs(ctx, need('campfire'));
+  prop.dock(ctx, need('dock'));
+  prop.tent(ctx, need('tent-michael'));
+  for (const z of ZONES) {
+    if (z.kind === 'desk' && z.id !== 'tent-michael') prop.stiltDesk(ctx, z.rect);
+    if (z.kind === 'home') {
+      const owner = ROSTER.find((a) => a.id === z.owner);
+      prop.lot(ctx, z.rect, owner?.name ?? z.name);
+    }
+  }
+
+  // Map title, in the open water above the island.
+  ctx.fillStyle = '#1f5f51';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 14px "Courier New", monospace';
+  ctx.shadowColor = '#d8f8e8';
+  ctx.shadowOffsetY = 1;
+  ctx.fillText('Capybara Cove', WORLD.width / 2, 17);
+  ctx.shadowColor = 'transparent';
+  ctx.shadowOffsetY = 0;
+}
+
+/** Things that move: fire, steam, the bathing capybara, the boat and the fins. */
+export function paintAnimated(ctx: Ctx, t: number): void {
+  const P = PALETTE.capybara;
+
+  const fire = need('campfire');
+  const k = (t >> 3) % 3;
+  const fx = fire.x + 14;
+  px(ctx, fx, fire.y + 8, 16, 3, PALETTE.wood.dark);
+  px(ctx, fx + 4, fire.y + 2 - k, 8, 8 + k, '#e8782c');
+  px(ctx, fx + 6, fire.y - 1 - k, 4, 8 + k, '#f2c230');
+  px(ctx, fx + 7, fire.y + 3, 2, 4, '#fff3b0');
+
+  const sp = need('hot-spring');
+  for (let i = 0; i < 3; i++) {
+    const p = ((t / 2 + i * 30) % 90) / 90;
+    ctx.globalAlpha = 0.55 * (1 - p);
+    px(ctx, sp.x + 8 + i * 14 + Math.sin(p * 6 + i) * 3, sp.y + 6 - p * 18, 3, 3, '#fff');
+  }
+  ctx.globalAlpha = 1;
+  const b = Math.sin(t / 40) > 0 ? 0 : 1;
+  px(ctx, sp.x + 16, sp.y + 10 + b, 16, 8, P.outline);
+  px(ctx, sp.x + 17, sp.y + 11 + b, 14, 6, P.body);
+  px(ctx, sp.x + 27, sp.y + 7 + b, 8, 7, P.outline);
+  px(ctx, sp.x + 28, sp.y + 8 + b, 6, 5, P.body);
+  px(ctx, sp.x + 31, sp.y + 10 + b, 2, 1, P.eye);
+  px(ctx, sp.x + 28, sp.y + 5 + b, 5, 3, '#f2c230');
+  px(ctx, sp.x + 34, sp.y + 4, 3, 3, '#ffcf40');
+  px(ctx, sp.x + 35, sp.y + 3, 1, 1, '#3b8a3a');
+  px(ctx, sp.x + 10, sp.y + 18, 26, 3, 'rgba(111,201,187,.8)');
+}
+
+/** Water-level details, drawn before the capybaras. */
+export function paintWater(ctx: Ctx, t: number): void {
+  const d = need('dock');
+  const bob = Math.sin(t / 30) > 0 ? 0 : 1;
+  const bx = d.x + 20;
+  const by = d.y + 20;
+  px(ctx, bx, by + bob, 22, 5, PALETTE.wood.dark);
+  px(ctx, bx + 2, by - 2 + bob, 18, 3, PALETTE.wood.mid);
+  px(ctx, bx + 10, by - 14 + bob, 2, 12, '#7a4f2a');
+  px(ctx, bx + 12, by - 13 + bob, 9, 9, '#fffaf0');
+  px(ctx, bx + 12, by - 13 + bob, 9, 1, '#e0607e');
+
+  [0, 150].forEach((o, i) => {
+    const x = 60 + ((t * 0.35 + o) % 360);
+    const y = 327 + Math.sin(t / 18 + i * 2) * 1.5;
+    px(ctx, x, y, 2, 5, '#33506a');
+    px(ctx, x + 2, y + 2, 3, 3, '#33506a');
+    px(ctx, x - 3, y + 5, 10, 1, 'rgba(255,255,255,.6)');
+  });
+}
+</file>
+
+<file path="src/world/decor.ts">
+/**
+ * Scenery that carries no meaning for agents: trees, rocks, flowers, palms and seaweed.
+ * Absolute world pixels. `npm run check:zones` makes sure each one stands on the right terrain.
+ */
+import { WORLD } from '../config';
+
+export type Pt = readonly [number, number];
+export type ColoredPt = readonly [number, number, string];
+
+const { x: ox, y: oy } = WORLD.office;
+const inOffice = (l: ReadonlyArray<Pt>): Pt[] => l.map(([x, y]) => [x + ox, y + oy]);
+
+export const PINES: readonly Pt[] = [
+  ...inOffice([[24, 24], [56, 18], [8, 70], [280, 100], [296, 60], [150, 24], [8, 150], [270, 150], [200, 30]]),
+  [40, 176], [52, 222], [410, 226], [130, 42], [200, 40], [300, 40], [350, 44],
+];
+
+export const ROCKS: readonly Pt[] = [
+  ...inOffice([[84, 40], [210, 110], [16, 110], [130, 100], [290, 30]]),
+  [60, 80], [396, 236],
+];
+
+export const FLOWERS: readonly ColoredPt[] = [
+  ...[[70, 100, '#f0a0c0'], [150, 86, '#fff0a0'], [190, 108, '#f0a0c0'], [250, 100, '#fff'], [120, 160, '#fff0a0'], [60, 160, '#f0a0c0'], [36, 102, '#fff']]
+    .map(([x, y, c]): ColoredPt => [(x as number) + ox, (y as number) + oy, c as string]),
+  [84, 236, '#f0a0c0'], [300, 238, '#fff0a0'], [388, 240, '#fff'],
+];
+
+/** One palm on each corner islet. */
+export const PALMS: readonly Pt[] = [[29, 24], [445, 22], [27, 298], [449, 300]];
+
+/** Seaweed tufts floating in open water. */
+export const WEEDS: readonly Pt[] = [[10, 120], [12, 200], [468, 120], [466, 236], [120, 10], [372, 8], [14, 250], [10, 70]];
+
+export const CHEST: Pt = [356, 178];
+</file>
+
+<file path="src/world/island.ts">
+import { WORLD } from '../config';
+import { PALETTE } from '../palette';
+
+export const Cell = { Deep: 0, Shallow: 1, Sand: 2, Grass: 3 } as const;
+
+/** Small corner islets: [centreX, centreY, radius]. */
+const ISLETS: ReadonlyArray<readonly [number, number, number]> = [
+  [32, 32, 20],
+  [448, 30, 18],
+  [30, 306, 20],
+  [452, 308, 16],
+];
+
+export interface Island {
+  cols: number;
+  rows: number;
+  cells: Uint8Array;
+  /** Shallow-water cells touching land, used for animated foam. */
+  coast: Array<[number, number]>;
+}
+
+/** Signed "distance" field: below 1 is land. A superellipse with noise, merged with the islets. */
+function field(col: number, row: number): number {
+  const g = WORLD.cell;
+  const x = col * g + g / 2;
+  const y = row * g + g / 2;
+  const dx = (x - WORLD.width / 2) / 212;
+  const dy = (y - WORLD.height / 2) / 146;
+  let s = dx ** 4 + dy ** 4 + Math.sin(x / 9.4 + y / 17.8) * 0.09 + Math.cos(x / 26 - y / 12.3) * 0.08 + Math.sin(x / 5.1 - y / 7.3) * 0.025;
+  for (const [cx, cy, r] of ISLETS) {
+    s = Math.min(s, ((x - cx) ** 2 + (y - cy) ** 2 * 1.2) / (r * r) + 0.5 + Math.sin(x / 6 + y / 5) * 0.05);
+  }
+  return s;
+}
+
+const classify = (s: number): number => (s > 1.5 ? Cell.Deep : s > 1 ? Cell.Shallow : s > 0.78 ? Cell.Sand : Cell.Grass);
+
+export function generateIsland(): Island {
+  const cols = WORLD.width / WORLD.cell;
+  const rows = WORLD.height / WORLD.cell;
+  const cells = new Uint8Array(cols * rows);
+  const coast: Array<[number, number]> = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const s = field(c, r);
+      const kind = classify(s);
+      cells[r * cols + c] = kind;
+      const touchesLand = field(c - 1, r) <= 1 || field(c + 1, r) <= 1 || field(c, r - 1) <= 1 || field(c, r + 1) <= 1;
+      if (kind === Cell.Shallow && touchesLand) coast.push([c * WORLD.cell, r * WORLD.cell]);
+    }
+  }
+  return { cols, rows, cells, coast };
+}
+
+function rng(seed: number): () => number {
+  let s = seed;
+  return () => (s = (s * 16807) % 2147483647) / 2147483647;
+}
+
+/** Paint the static terrain once into an offscreen canvas. */
+export function paintIsland(ctx: CanvasRenderingContext2D, island: Island, seed = 11): void {
+  const g = WORLD.cell;
+  const rand = rng(seed);
+  for (let r = 0; r < island.rows; r++) {
+    for (let c = 0; c < island.cols; c++) {
+      const kind = island.cells[r * island.cols + c];
+      const alt = ((c >> 1) + (r >> 1)) & 1;
+      ctx.fillStyle =
+        kind === Cell.Deep ? PALETTE.waterDeep[alt] : kind === Cell.Shallow ? PALETTE.waterShallow[alt] : kind === Cell.Sand ? PALETTE.sand : PALETTE.grass[alt];
+      ctx.fillRect(c * g, r * g, g, g);
+      const fx = c * g + Math.floor(rand() * 6);
+      const fy = r * g + Math.floor(rand() * 6);
+      if (kind <= Cell.Shallow) { ctx.fillStyle = PALETTE.waterFleck; ctx.fillRect(fx, fy, 3, 1); }
+      else if (kind === Cell.Sand) { ctx.fillStyle = PALETTE.sandFleck; ctx.fillRect(fx, fy, 2, 1); }
+      else { ctx.fillStyle = PALETTE.grassFleck; ctx.fillRect(fx, fy, 1, 2); }
+    }
+  }
+}
+
+/** Animated glints along the shoreline. */
+export function paintFoam(ctx: CanvasRenderingContext2D, island: Island, t: number): void {
+  ctx.fillStyle = PALETTE.foam;
+  for (const [x, y] of island.coast) {
+    const phase = ((t >> 4) + ((x + y) >> 4)) & 1;
+    const o = (x * 7 + y * 3) % 9;
+    ctx.fillRect(x + 2 + o + phase * 4, y + 4 + phase * 5, 5, 1);
+  }
+}
+
+/** Terrain kind at a world pixel, or Deep outside the map. */
+export function kindAt(island: Island, x: number, y: number): number {
+  const c = Math.floor(x / WORLD.cell);
+  const r = Math.floor(y / WORLD.cell);
+  if (c < 0 || r < 0 || c >= island.cols || r >= island.rows) return Cell.Deep;
+  return island.cells[r * island.cols + c];
+}
+</file>
+
+<file path="src/world/zones.ts">
+/**
+ * The zone registry is the single source of truth for what lives where on the island.
+ * Renderers, the agent runtime and the docs all read from here.
+ * Coordinates are absolute world pixels (see WORLD in config.ts).
+ */
+import { WORLD } from '../config';
+
+export type ZoneKind = 'office' | 'desk' | 'home' | 'garden' | 'farm' | 'market' | 'recreation' | 'dock';
+export type ZoneStatus = 'built' | 'planned';
+
+export interface Rect { x: number; y: number; w: number; h: number }
+
+export interface Zone {
+  id: string;
+  name: string;
+  kind: ZoneKind;
+  status: ZoneStatus;
+  rect: Rect;
+  /** What this place means in the agent harness. */
+  purpose: string;
+  /** Agent that lives or works here. */
+  owner?: string;
+  /** Zone this one sits inside. Parent/child pairs are allowed to overlap. */
+  parent?: string;
+  /** Where the owner stands when working here. */
+  seat?: { x: number; y: number };
+  /** Position is a placeholder until the zone is built. */
+  provisional?: boolean;
+}
+
+const O = WORLD.office;
+const desk = (id: string, owner: string, name: string, lx: number, ly: number): Zone => ({
+  id, name, owner, kind: 'desk', status: 'built', parent: 'office',
+  rect: { x: O.x + lx, y: O.y + ly, w: 26, h: 14 },
+  seat: { x: O.x + lx + 13, y: O.y + ly + 30 },
+  purpose: 'Where an agent runs its terminal session.',
+});
+
+const HOME_OWNERS: ReadonlyArray<readonly [string, string]> = [
+  ['michael', 'Michael'], ['mochi', 'Mochi'], ['biscuit', 'Biscuit'], ['pudding', 'Pudding'], ['kiwi', 'Kiwi'], ['yuzu', 'Yuzu'],
+];
+
+export const ZONES: readonly Zone[] = [
+  { id: 'office', name: 'The Office', kind: 'office', status: 'built', rect: { x: O.x, y: O.y, w: O.w, h: O.h }, purpose: 'The shared floor where agents work and message each other.' },
+  {
+    id: 'tent-michael', name: "Michael's tent", kind: 'desk', status: 'built', owner: 'michael', parent: 'office',
+    rect: { x: O.x + 152, y: O.y + 52, w: 48, h: 36 }, seat: { x: O.x + 176, y: O.y + 98 },
+    purpose: 'The orchestrator routes tasks, adjudicates and escalates from here.',
+  },
+  desk('desk-mochi', 'mochi', "Mochi's desk", 32, 52),
+  desk('desk-biscuit', 'biscuit', "Biscuit's desk", 96, 52),
+  desk('desk-pudding', 'pudding', "Pudding's desk", 32, 116),
+  desk('desk-kiwi', 'kiwi', "Kiwi's desk", 96, 116),
+  desk('desk-yuzu', 'yuzu', "Yuzu's desk", 160, 128),
+  { id: 'hot-spring', name: 'Hot spring', kind: 'recreation', status: 'built', parent: 'office', rect: { x: O.x + 228, y: O.y + 24, w: 52, h: 32 }, purpose: 'Compaction and recovery: an agent soaks while its context is summarised.' },
+  { id: 'campfire', name: 'Campfire', kind: 'recreation', status: 'built', parent: 'office', rect: { x: O.x + 222, y: O.y + 118, w: 36, h: 22 }, purpose: 'Idle spot: agents rest here between tasks.' },
+  { id: 'dock', name: 'Dock', kind: 'dock', status: 'built', rect: { x: 436, y: 186, w: 44, h: 12 }, purpose: 'Where the outside world arrives: chat bridges, webhooks, visiting agents.' },
+  ...HOME_OWNERS.map(([id, name], i): Zone => ({
+    id: `home-${id}`, name: `${name}'s lot`, kind: 'home', status: 'planned', owner: id,
+    rect: { x: 92 + i * 52, y: 250, w: 32, h: 22 },
+    purpose: 'A private home: the agent’s own workspace, memory folder and decor.',
+  })),
+  { id: 'garden', name: 'Community garden', kind: 'garden', status: 'planned', provisional: true, rect: { x: 36, y: 100, w: 36, h: 48 }, purpose: 'Long-running tasks grow here as plants, and finished work gets harvested.' },
+  { id: 'farm', name: 'Farm', kind: 'farm', status: 'planned', provisional: true, rect: { x: 404, y: 100, w: 36, h: 56 }, purpose: 'Scheduled and recurring jobs: crops that come up on a timetable.' },
+  { id: 'market', name: 'Market stall', kind: 'market', status: 'planned', provisional: true, rect: { x: 404, y: 166, w: 28, h: 20 }, purpose: 'Skills and capabilities that agents can browse and bring home.' },
+];
+
+const inside = (a: Zone, b: Zone): boolean => a.parent === b.id || b.parent === a.id;
+const hit = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Pairs of zones that collide without being parent and child. */
+export function findOverlaps(zones: readonly Zone[] = ZONES): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  for (let i = 0; i < zones.length; i++) {
+    for (let j = i + 1; j < zones.length; j++) {
+      if (!inside(zones[i], zones[j]) && hit(zones[i].rect, zones[j].rect)) out.push([zones[i].id, zones[j].id]);
+    }
+  }
+  return out;
+}
+
+export const zoneById = (id: string): Zone | undefined => ZONES.find((z) => z.id === id);
+</file>
+
+<file path="src/config.ts">
+/** World dimensions in logical pixels. The canvas is scaled up with pixelated rendering. */
+export const WORLD = {
+  width: 480,
+  height: 336,
+  /** Terrain cell size. Smaller cells give a finer coastline. */
+  cell: 8,
+  /** Where the office district sits on the island. */
+  office: { x: 80, y: 48, w: 320, h: 192 },
+} as const;
+</file>
+
+<file path="src/main.ts">
+import { WORLD } from './config';
+import { generateIsland, paintFoam, paintIsland } from './world/island';
+import { ZONES, findOverlaps } from './world/zones';
+import { ROSTER } from './agents/roster';
+import { SimulatedAdapter, randomTask } from './agents/adapter';
+import { Mailbox } from './hive/mailbox';
+import { drawCapybara } from './render/capybara';
+import { paintAnimated, paintScenery, paintWater } from './render/scenery';
+import { PALETTE } from './palette';
+
+const canvas = document.getElementById('floor') as HTMLCanvasElement;
+canvas.width = WORLD.width;
+canvas.height = WORLD.height;
+const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+const whoEl = document.getElementById('who') as HTMLElement;
+const logEl = document.getElementById('log') as HTMLElement;
+
+const overlaps = findOverlaps();
+if (overlaps.length) console.warn('Zone overlaps:', overlaps);
+
+// Terrain is static, so paint it once.
+const island = generateIsland();
+const terrain = document.createElement('canvas');
+terrain.width = WORLD.width;
+terrain.height = WORLD.height;
+const tctx = terrain.getContext('2d') as CanvasRenderingContext2D;
+paintIsland(tctx, island);
+paintScenery(tctx);
+
+// Agents, their terminals and the shared mailbox.
+const mailbox = new Mailbox();
+const logs = new Map<string, string[]>();
+const seats = new Map<string, { x: number; y: number }>();
+for (const z of ZONES) if (z.seat && z.owner) seats.set(z.owner, z.seat);
+
+let selected = 'michael';
+const showLog = (): void => {
+  const a = ROSTER.find((r) => r.id === selected);
+  whoEl.textContent = a ? `${a.name} · ${a.role}` : '';
+  logEl.textContent = (logs.get(selected) ?? []).join('\n');
+  logEl.scrollTop = logEl.scrollHeight;
+};
+const write = (id: string, line: string): void => {
+  const l = logs.get(id) ?? [];
+  l.push(line);
+  if (l.length > 60) l.shift();
+  logs.set(id, l);
+  if (id === selected) showLog();
+};
+for (const spec of ROSTER) {
+  const adapter = new SimulatedAdapter();
+  adapter.onOutput((line) => write(spec.id, line));
+  adapter.start(spec);
+}
+
+// Michael hands out work now and then; each message shows up as a flying envelope.
+const envelopes: Array<{ x0: number; y0: number; x1: number; y1: number; t: number }> = [];
+mailbox.onSend((m) => {
+  const a = seats.get(m.from);
+  const b = seats.get(m.to);
+  if (a && b) envelopes.push({ x0: a.x, y0: a.y - 14, x1: b.x, y1: b.y - 14, t: 0 });
+  write(m.from, `-> ${m.to}: ${m.body}`);
+  write(m.to, `<- ${m.from}: ${m.body}`);
+  mailbox.drain(m.to);
+});
+setInterval(() => {
+  const workers = ROSTER.filter((r) => !r.orchestrator);
+  mailbox.send('michael', workers[Math.floor(Math.random() * workers.length)].id, 'assign', randomTask());
+}, 5000);
+
+// Press Z to see the zone map: built zones solid, planned zones dashed.
+let showZones = false;
+addEventListener('keydown', (e) => { if (e.key.toLowerCase() === 'z') showZones = !showZones; });
+
+canvas.addEventListener('click', (e) => {
+  const r = canvas.getBoundingClientRect();
+  const x = ((e.clientX - r.left) / r.width) * WORLD.width;
+  const y = ((e.clientY - r.top) / r.height) * WORLD.height;
+  let best = '';
+  let bestD = 20;
+  for (const [id, s] of seats) {
+    const d = Math.hypot(s.x - x, s.y - 8 - y);
+    if (d < bestD) { bestD = d; best = id; }
+  }
+  if (best) { selected = best; showLog(); }
+});
+
+function drawZones(): void {
+  ctx.font = 'bold 6px monospace';
+  ctx.textAlign = 'left';
+  for (const z of ZONES) {
+    if (z.parent) continue;
+    ctx.setLineDash(z.status === 'planned' ? [3, 2] : []);
+    ctx.strokeStyle = z.status === 'planned' ? '#7a5fb0' : PALETTE.wood.dark;
+    ctx.strokeRect(z.rect.x + 0.5, z.rect.y + 0.5, z.rect.w, z.rect.h);
+    ctx.fillStyle = PALETTE.ink;
+    ctx.fillText(z.name, z.rect.x + 2, z.rect.y - 2);
+  }
+  ctx.setLineDash([]);
+}
+
+let frame = 0;
+function draw(): void {
+  frame++;
+  ctx.drawImage(terrain, 0, 0);
+  paintFoam(ctx, island, frame);
+  paintWater(ctx, frame);
+  paintAnimated(ctx, frame);
+  if (showZones) drawZones();
+  for (const spec of ROSTER) {
+    const s = seats.get(spec.id);
+    if (!s) continue;
+    drawCapybara(ctx, { x: s.x, y: s.y, face: 1, pose: 'work', hat: spec.hat, crown: spec.orchestrator, frame });
+    if (spec.id === selected) {
+      ctx.strokeStyle = '#f2c230';
+      ctx.strokeRect(s.x - 11.5, s.y - 20.5, 23, 23);
+    }
+  }
+  for (let i = envelopes.length - 1; i >= 0; i--) {
+    const e = envelopes[i];
+    e.t += 0.015;
+    const t = Math.min(e.t, 1);
+    const x = e.x0 + (e.x1 - e.x0) * t - 4;
+    const y = e.y0 + (e.y1 - e.y0) * t - Math.sin(Math.PI * t) * 22;
+    ctx.fillStyle = '#fffaf0';
+    ctx.fillRect(x, y, 8, 6);
+    ctx.fillStyle = '#d9534f';
+    ctx.fillRect(x, y, 8, 1);
+    if (e.t >= 1) envelopes.splice(i, 1);
+  }
+  requestAnimationFrame(draw);
+}
+
+showLog();
+draw();
+</file>
+
+<file path="src/palette.ts">
+/** Colour tokens sampled from the Capybara Cove reference: mint water, cream sand, lime grass, warm wood. */
+export const PALETTE = {
+  waterDeep: ['#90d9bd', '#96dcc2'],
+  waterShallow: ['#6fc4b3', '#76c9b8'],
+  waterFleck: '#b5ecd5',
+  foam: 'rgba(232,253,242,.9)',
+  sand: '#f4e4a4',
+  sandFleck: '#e6cf8a',
+  grass: ['#a9de7d', '#b1e385'],
+  grassFleck: '#8fcf66',
+  wood: { dark: '#6b4426', mid: '#a97c50', light: '#c9a06a' },
+  capybara: { outline: '#6b4426', body: '#b98a54', belly: '#d6ad77', leg: '#8c5e34', blush: '#e59a8a', eye: '#2a1810' },
+  ink: '#3b2a1a',
+} as const;
+</file>
+
+<file path=".gitignore">
+node_modules
+dist
+.DS_Store
+# Third-party art is licensed separately. Keep it local, never commit it.
+assets/third-party/*
+!assets/third-party/.gitkeep
+</file>
+
+<file path="ASSETS.md">
+# Assets
+
+Everything visible in the current build is drawn in code (`src/render`, `src/world/island.ts`), so the repo contains no third-party art.
+
+## Art references
+
+| Pack | Used for | Notes |
+| --- | --- | --- |
+| Free Island Adventure Pixel Top-Down Minigame Kit (CraftPix) | Terrain, trees, camp objects, UI frames | Listed as free for commercial and personal use. Pixel art, PNG and PSD. |
+| Capybara Merge Defense 2D Mobile Game Kit (CraftPix) | Capybara character reference | Premium pack, available to members. Glossy vector style (AI, EPS, PNG), not pixel art. |
+
+Check CraftPix's file licenses at https://craftpix.net/file-licenses/ before use.
+
+## Rules
+
+- Put downloaded packs in `assets/third-party/`. That folder is git-ignored on purpose.
+- Do not commit paid or redistribution-restricted art to a public repo.
+- Because the capybara kit is vector and the island kit is pixel art, they clash. Either redraw the capybaras as pixel sprites (as `src/render/capybara.ts` does) or commission a pixel set.
+- Any art that does ship in the repo needs an entry here with its author, source URL and licence.
+</file>
+
+<file path="CONTRIBUTING.md">
+# Contributing
+
+Thanks for helping the cove grow.
+
+1. Fork, then `npm install && npm run dev`.
+2. Keep `npm run build` and `npm run check:zones` green.
+3. New places go in `src/world/zones.ts` first. If a zone is only a guess, mark it `provisional: true`.
+4. Take colours from `src/palette.ts` and read `docs/DESIGN.md` before drawing anything.
+5. In every pull request, include a before and after screenshot of anything visual.
+6. Never commit third-party art. See `ASSETS.md`.
+</file>
+
+<file path="index.html">
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Capybara Cove</title>
+  <style>
+    :root { --bg:#d9f1e4; --panel:#fbf4da; --edge:#8a6a45; --ink:#3b2a1a; --term:#2a2833; --termink:#cfe8c0; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#241d16; --panel:#33291f; --edge:#7d5c3a; --ink:#f1e4c8; --term:#16151c; } }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 "Trebuchet MS", system-ui, sans-serif; }
+    header { padding:16px 18px 0; }
+    h1 { margin:0; font:700 24px "Courier New", monospace; }
+    header p { margin:4px 0 0; font-size:13px; opacity:.8; }
+    main { display:flex; flex-wrap:wrap; gap:14px; padding:12px 18px 24px; align-items:flex-start; }
+    .floor { flex:1 1 560px; max-width:960px; border:4px solid var(--edge); border-radius:6px; background:var(--panel); padding:6px; }
+    canvas { display:block; width:100%; height:auto; image-rendering:pixelated; cursor:pointer; }
+    aside { flex:1 1 300px; max-width:420px; border:3px solid var(--edge); border-radius:6px; background:var(--panel); padding:10px; }
+    #who { margin:0 0 6px; font:600 13px "Courier New", monospace; }
+    #log { margin:0; height:220px; overflow:auto; padding:8px; border-radius:4px; background:var(--term); color:var(--termink); font:12px/1.5 "Courier New", monospace; white-space:pre-wrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Capybara Cove</h1>
+    <p>A cozy pixel-art island where AI agents work, collaborate, relax, and build their own little homes. Press Z to show the zone map.</p>
+  </header>
+  <main>
+    <div class="floor"><canvas id="floor" aria-label="Capybara Cove island"></canvas></div>
+    <aside><p id="who"></p><pre id="log" aria-live="off"></pre></aside>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
+</file>
+
+<file path="LICENSE">
+MIT License
+
+Copyright (c) 2026 Capybara Cove contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</file>
+
+<file path="package.json">
+{
+  "name": "capybara-cove",
+  "version": "0.1.0",
+  "description": "A cozy pixel-art island where AI agents work, collaborate, relax, and build their own little homes.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "check:zones": "esbuild scripts/check-zones.ts --bundle --platform=node --format=cjs | node"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}
+</file>
+
+<file path="README.md">
+# Capybara Cove
+
+A cozy pixel-art island where AI agents work, collaborate, relax, and build their own little homes.
+
+Each agent is a capybara. **Michael**, the orchestrator, runs the floor: he hands out work, routes messages between desks and only bothers you when something needs a human. The island starts as an office, but it is built to grow into homes, gardens, a farm, a market and a whole community without a rename.
+
+> **Status: prototype.** The island, the capybaras and the message flow run on simulated agents. Wiring real agent CLIs is the next milestone (see [ROADMAP.md](ROADMAP.md)).
+
+## Try it
+
+```bash
+npm install
+npm run dev          # the TypeScript app at http://localhost:5173
+```
+
+**On Windows PowerShell**, `npm` may fail with "running scripts is disabled on this system". Use any one of these:
+
+```powershell
+npm.cmd install
+npm.cmd run dev
+```
+
+or allow scripts for your user once (no admin needed), then use `npm` as normal:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+```
+
+or switch the VS Code terminal to Command Prompt, which has no such restriction.
+
+Open `prototype/capybara-cove.html` in a browser for the fuller single-file demo: walking capybaras, a campfire, a hot spring, a dock and the empty home lots.
+
+| Script | What it does |
+| --- | --- |
+| `npm run dev` | Start the dev server |
+| `npm run build` | Type-check, then build to `dist/` |
+| `npm run typecheck` | Type-check only |
+| `npm run check:zones` | Fail if zones overlap, leave the map or sit in the water, or if trees, palms and seaweed stand on the wrong terrain |
+
+In the app, press **Z** for the zone map (built zones solid, planned zones dashed) and click a capybara to read its terminal.
+
+## How it fits together
+
+```
+ you ──► Michael (orchestrator)
+              │ assigns · routes · escalates
+     ┌────────┼─────────┐
+     ▼        ▼         ▼
+   Mochi   Biscuit    Kiwi …      each agent = one adapter + one desk + one home lot
+     └────────┴────┬────┘
+            hive: mailbox · memory · log
+```
+
+- **World** (`src/world`): terrain generation and the zone registry, the single source of truth for what is where.
+- **Agents** (`src/agents`): the roster and the adapter interface. Today's adapter is simulated.
+- **Hive** (`src/hive`): the mailbox agents use to talk to each other.
+- **Render** (`src/render`): drawing code. `props.ts` holds each object (stilt desk, tent, lot, dock), `scenery.ts` places them from the zone registry. Everything is drawn in code, no sprite files needed.
+
+More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/WORLD.md](docs/WORLD.md) and [docs/DESIGN.md](docs/DESIGN.md).
+
+## Project layout
+
+```
+capybara-cove/
+├── README.md  ROADMAP.md  CONTRIBUTING.md  ASSETS.md  LICENSE
+├── docs/              ARCHITECTURE · WORLD · DESIGN
+├── prototype/         single-file demo (open in a browser)
+├── assets/third-party/  your licensed art goes here (git-ignored)
+├── scripts/           check-zones.ts
+└── src/
+    ├── main.ts        entry point
+    ├── config.ts      world size
+    ├── palette.ts     colour tokens
+    ├── world/         island.ts · zones.ts · decor.ts
+    ├── agents/        types.ts · roster.ts · adapter.ts
+    ├── hive/          mailbox.ts
+    └── render/        capybara.ts · props.ts · scenery.ts · draw.ts
+```
+
+## Credits and licensing
+
+The code is MIT. The concept of a pixel-art office floor run by an orchestrator agent is inspired by [Munder Difflin](https://github.com/HarnessMD/munder-difflin); no code is copied from it. See [ASSETS.md](ASSETS.md) before adding any third-party art.
+</file>
+
+<file path="ROADMAP.md">
+# Roadmap
+
+Each phase adds a new kind of place to the island and a new idea to the agent harness. Tick items off as they ship.
+
+## Phase 0: Prototype (now)
+- [x] Island with shoreline, islets, dock and boat
+- [x] Capybaras with desks, campfire and hot spring
+- [x] Michael hands out tasks; envelopes fly between desks
+- [x] Six staked home lots
+- [x] Zone registry with automated checks
+- [x] Stilt-hut desks, tent, spring, dock and scenery drawn in `src/`
+- [ ] Port the walking and napping behaviour from the prototype into `src/`
+
+## Phase 1: Real agents
+- [ ] Adapter that runs a CLI agent in a pseudo-terminal and streams output
+- [ ] Adapters for Claude Code, Codex and Gemini CLI
+- [ ] On-disk mailbox: one folder of plain files per agent
+- [ ] Terminal view for the selected capybara
+- [ ] Autonomy levels, with approvals for spend and destructive actions
+
+## Phase 2: Homes
+- [ ] Click a lot to build a cottage
+- [ ] A home holds the agent's memory folder and workspace
+- [ ] Decor unlocked by finished work
+- [ ] Capybaras walk home at the end of a session
+
+## Phase 3: Gardens and farm
+- [ ] Long-running tasks grow as plants in the community garden
+- [ ] Scheduled jobs become crops on the farm
+- [ ] Harvesting marks work as done
+
+## Phase 4: Market
+- [ ] Skills and capabilities shown as market stalls
+- [ ] Agents bring a skill home from the market
+
+## Phase 5: Neighbouring coves
+- [ ] The dock accepts chat bridges and webhooks
+- [ ] Visit a teammate's cove by boat
+</file>
+
+<file path="tsconfig.json">
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"],
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["src", "scripts"]
+}
+</file>
+
+</files>

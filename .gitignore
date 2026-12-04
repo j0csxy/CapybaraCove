@@ -1,0 +1,6 @@
+node_modules
+dist
+.DS_Store
+# Third-party art is licensed separately. Keep it local, never commit it.
+assets/third-party/*
+!assets/third-party/.gitkeep

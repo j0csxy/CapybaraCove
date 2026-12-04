@@ -1,0 +1,21 @@
+{
+  "name": "capybara-cove",
+  "version": "0.1.0",
+  "description": "A cozy pixel-art island where AI agents work, collaborate, relax, and build their own little homes.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "check:zones": "esbuild scripts/check-zones.ts --bundle --platform=node --format=cjs | node"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}
