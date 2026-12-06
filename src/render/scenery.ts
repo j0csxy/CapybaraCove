@@ -44,10 +44,8 @@ export function paintScenery(ctx: Ctx): void {
   ctx.shadowOffsetY = 0;
 }
 
-/** Things that move: fire, steam, the bathing capybara, the boat and the fins. */
+/** Things that move at the camp: fire and steam. */
 export function paintAnimated(ctx: Ctx, t: number): void {
-  const P = PALETTE.capybara;
-
   const fire = need('campfire');
   const k = (t >> 3) % 3;
   const fx = fire.x + 14;
@@ -63,16 +61,8 @@ export function paintAnimated(ctx: Ctx, t: number): void {
     px(ctx, sp.x + 8 + i * 14 + Math.sin(p * 6 + i) * 3, sp.y + 6 - p * 18, 3, 3, '#fff');
   }
   ctx.globalAlpha = 1;
-  const b = Math.sin(t / 40) > 0 ? 0 : 1;
-  px(ctx, sp.x + 16, sp.y + 10 + b, 16, 8, P.outline);
-  px(ctx, sp.x + 17, sp.y + 11 + b, 14, 6, P.body);
-  px(ctx, sp.x + 27, sp.y + 7 + b, 8, 7, P.outline);
-  px(ctx, sp.x + 28, sp.y + 8 + b, 6, 5, P.body);
-  px(ctx, sp.x + 31, sp.y + 10 + b, 2, 1, P.eye);
-  px(ctx, sp.x + 28, sp.y + 5 + b, 5, 3, '#f2c230');
   px(ctx, sp.x + 34, sp.y + 4, 3, 3, '#ffcf40');
   px(ctx, sp.x + 35, sp.y + 3, 1, 1, '#3b8a3a');
-  px(ctx, sp.x + 10, sp.y + 18, 26, 3, 'rgba(111,201,187,.8)');
 }
 
 /** Water-level details, drawn before the capybaras. */

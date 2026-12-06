@@ -1,3 +1,6 @@
+/** Canvas pixels per world pixel. High enough that the capybara art stays smooth. */
+export const RENDER_SCALE = 4;
+
 /** World dimensions in logical pixels. The canvas is scaled up with pixelated rendering. */
 export const WORLD = {
   width: 480,

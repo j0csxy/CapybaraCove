@@ -35,6 +35,7 @@ Open `prototype/capybara-cove.html` in a browser for the fuller single-file demo
 | `npm run dev` | Start the dev server |
 | `npm run build` | Type-check, then build to `dist/` |
 | `npm run typecheck` | Type-check only |
+| `npm test` | Check the animation and agent behaviour rules |
 | `npm run check:zones` | Fail if zones overlap, leave the map or sit in the water, or if trees, palms and seaweed stand on the wrong terrain |
 
 In the app, press **Z** for the zone map (built zones solid, planned zones dashed) and click a capybara to read its terminal.
@@ -54,7 +55,7 @@ In the app, press **Z** for the zone map (built zones solid, planned zones dashe
 - **World** (`src/world`): terrain generation and the zone registry, the single source of truth for what is where.
 - **Agents** (`src/agents`): the roster and the adapter interface. Today's adapter is simulated.
 - **Hive** (`src/hive`): the mailbox agents use to talk to each other.
-- **Render** (`src/render`): drawing code. `props.ts` holds each object (stilt desk, tent, lot, dock), `scenery.ts` places them from the zone registry. Everything is drawn in code, no sprite files needed.
+- **Render** (`src/render`): drawing code. `props.ts` holds each object (stilt desk, tent, lot, dock), `scenery.ts` places them from the zone registry. The world is drawn in code; the capybaras come from a sprite atlas in `assets/characters`.
 
 More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/WORLD.md](docs/WORLD.md) and [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -71,10 +72,10 @@ capybara-cove/
     ├── main.ts        entry point
     ├── config.ts      world size
     ├── palette.ts     colour tokens
-    ├── world/         island.ts · zones.ts · decor.ts
-    ├── agents/        types.ts · roster.ts · adapter.ts
+    ├── world/         island.ts · zones.ts · decor.ts · routes.ts
+    ├── agents/        types.ts · roster.ts · adapter.ts · actor.ts
     ├── hive/          mailbox.ts
-    └── render/        capybara.ts · props.ts · scenery.ts · draw.ts
+    └── render/        animation.ts · capybara.ts · capybaraAtlas.ts · props.ts · scenery.ts · draw.ts
 ```
 
 ## Credits and licensing

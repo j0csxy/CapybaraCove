@@ -32,7 +32,7 @@ const O = WORLD.office;
 const desk = (id: string, owner: string, name: string, lx: number, ly: number): Zone => ({
   id, name, owner, kind: 'desk', status: 'built', parent: 'office',
   rect: { x: O.x + lx, y: O.y + ly, w: 26, h: 14 },
-  seat: { x: O.x + lx + 13, y: O.y + ly + 30 },
+  seat: { x: O.x + lx + 13, y: O.y + ly + 36 },
   purpose: 'Where an agent runs its terminal session.',
 });
 

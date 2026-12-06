@@ -9,6 +9,5 @@ export const PALETTE = {
   grass: ['#a9de7d', '#b1e385'],
   grassFleck: '#8fcf66',
   wood: { dark: '#6b4426', mid: '#a97c50', light: '#c9a06a' },
-  capybara: { outline: '#6b4426', body: '#b98a54', belly: '#d6ad77', leg: '#8c5e34', blush: '#e59a8a', eye: '#2a1810' },
   ink: '#3b2a1a',
 } as const;

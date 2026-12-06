@@ -1,6 +1,12 @@
 # Assets
 
-Everything visible in the current build is drawn in code (`src/render`, `src/world/island.ts`), so the repo contains no third-party art.
+The world is drawn in code (`src/render`, `src/world/island.ts`). The capybaras use image files.
+
+## Art in the repo
+
+| File | Source | Licence |
+| --- | --- | --- |
+| `assets/characters/capybara-reference.png` and the atlas cut from it, `capybara.png` | Character sheet supplied by the project owner | To be confirmed: record the author or generator and its terms before publishing |
 
 ## Art references
 

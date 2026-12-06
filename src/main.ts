@@ -1,17 +1,21 @@
-import { WORLD } from './config';
+import { RENDER_SCALE, WORLD } from './config';
 import { generateIsland, paintFoam, paintIsland } from './world/island';
-import { ZONES, findOverlaps } from './world/zones';
+import { ZONES, findOverlaps, zoneById } from './world/zones';
 import { ROSTER } from './agents/roster';
 import { SimulatedAdapter, randomTask } from './agents/adapter';
+import { Actor } from './agents/actor';
+import { routeToMichael } from './world/routes';
 import { Mailbox } from './hive/mailbox';
-import { drawCapybara } from './render/capybara';
+import { drawCapybara, drawSoaker } from './render/capybara';
 import { paintAnimated, paintScenery, paintWater } from './render/scenery';
 import { PALETTE } from './palette';
 
 const canvas = document.getElementById('floor') as HTMLCanvasElement;
-canvas.width = WORLD.width;
-canvas.height = WORLD.height;
+canvas.width = WORLD.width * RENDER_SCALE;
+canvas.height = WORLD.height * RENDER_SCALE;
 const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+// Everything is still positioned in world pixels; only the output is sharper.
+ctx.scale(RENDER_SCALE, RENDER_SCALE);
 const whoEl = document.getElementById('who') as HTMLElement;
 const logEl = document.getElementById('log') as HTMLElement;
 
@@ -32,6 +36,8 @@ const mailbox = new Mailbox();
 const logs = new Map<string, string[]>();
 const seats = new Map<string, { x: number; y: number }>();
 for (const z of ZONES) if (z.seat && z.owner) seats.set(z.owner, z.seat);
+const actors = new Map<string, Actor>();
+for (const [id, s] of seats) actors.set(id, new Actor(s));
 
 let selected = 'michael';
 const showLog = (): void => {
@@ -49,23 +55,37 @@ const write = (id: string, line: string): void => {
 };
 for (const spec of ROSTER) {
   const adapter = new SimulatedAdapter();
-  adapter.onOutput((line) => write(spec.id, line));
+  // Idle workers stay quiet: only the orchestrator, busy agents and clock-in lines reach the terminal.
+  adapter.onOutput((line) => {
+    if (spec.orchestrator || line.startsWith('#') || actors.get(spec.id)?.phase === 'working') write(spec.id, line);
+  });
   adapter.start(spec);
 }
 
-// Michael hands out work now and then; each message shows up as a flying envelope.
+// Michael hands out work now and then; each assignment shows up as a flying envelope.
+const ENVELOPE_MS = 1100;
 const envelopes: Array<{ x0: number; y0: number; x1: number; y1: number; t: number }> = [];
 mailbox.onSend((m) => {
-  const a = seats.get(m.from);
-  const b = seats.get(m.to);
-  if (a && b) envelopes.push({ x0: a.x, y0: a.y - 14, x1: b.x, y1: b.y - 14, t: 0 });
+  const a = actors.get(m.from);
+  const b = actors.get(m.to);
+  // Finished work is carried over by hand, so only the other messages fly.
+  if (a && b && m.kind !== 'done') envelopes.push({ x0: a.x, y0: a.y - 22, x1: b.x, y1: b.y - 22, t: 0 });
+  // Michael is never assigned work, so sending and receiving is what keeps him awake.
+  actors.get('michael')?.stir();
   write(m.from, `-> ${m.to}: ${m.body}`);
   write(m.to, `<- ${m.from}: ${m.body}`);
   mailbox.drain(m.to);
 });
+const pickFreeWorker = (): string | undefined => {
+  const free = ROSTER.filter((r) => !r.orchestrator && actors.get(r.id)?.free);
+  return free[Math.floor(Math.random() * free.length)]?.id;
+};
 setInterval(() => {
-  const workers = ROSTER.filter((r) => !r.orchestrator);
-  mailbox.send('michael', workers[Math.floor(Math.random() * workers.length)].id, 'assign', randomTask());
+  const id = pickFreeWorker();
+  if (!id) return;
+  const task = randomTask();
+  actors.get(id)?.assign(task, { delayMs: ENVELOPE_MS, workMs: 7000 + Math.random() * 8000, route: routeToMichael(id) });
+  mailbox.send('michael', id, 'assign', task);
 }, 5000);
 
 // Press Z to see the zone map: built zones solid, planned zones dashed.
@@ -77,9 +97,9 @@ canvas.addEventListener('click', (e) => {
   const x = ((e.clientX - r.left) / r.width) * WORLD.width;
   const y = ((e.clientY - r.top) / r.height) * WORLD.height;
   let best = '';
-  let bestD = 20;
-  for (const [id, s] of seats) {
-    const d = Math.hypot(s.x - x, s.y - 8 - y);
+  let bestD = 22;
+  for (const [id, s] of actors) {
+    const d = Math.hypot(s.x - x, s.y - 15 - y);
     if (d < bestD) { bestD = d; best = id; }
   }
   if (best) { selected = best; showLog(); }
@@ -99,26 +119,47 @@ function drawZones(): void {
   ctx.setLineDash([]);
 }
 
+function updateActors(dt: number): void {
+  for (const [id, actor] of actors) {
+    const task = actor.task;
+    for (const event of actor.update(dt)) {
+      if (event !== 'delivered') continue;
+      mailbox.send(id, 'michael', 'done', task);
+      actors.get('michael')?.anim.react('happy', 1600);
+    }
+  }
+}
+
 let frame = 0;
-function draw(): void {
+let last = performance.now();
+function draw(now: number): void {
+  // Capped so a background tab does not teleport anyone when it wakes up.
+  const dt = Math.min(Math.max(now - last, 0), 50);
+  last = now;
   frame++;
+  updateActors(dt);
+  // The island stays crisp pixel art.
+  ctx.imageSmoothingEnabled = false;
   ctx.drawImage(terrain, 0, 0);
   paintFoam(ctx, island, frame);
   paintWater(ctx, frame);
   paintAnimated(ctx, frame);
+  const spring = zoneById('hot-spring')?.rect;
+  if (spring) drawSoaker(ctx, spring.x + 26, spring.y + 20);
   if (showZones) drawZones();
-  for (const spec of ROSTER) {
-    const s = seats.get(spec.id);
-    if (!s) continue;
-    drawCapybara(ctx, { x: s.x, y: s.y, face: 1, pose: 'work', hat: spec.hat, crown: spec.orchestrator, frame });
+  // Nearer capybaras (lower on screen) are drawn last.
+  for (const spec of [...ROSTER].sort((a, b) => (actors.get(a.id)?.y ?? 0) - (actors.get(b.id)?.y ?? 0))) {
+    const a = actors.get(spec.id);
+    if (!a) continue;
+    drawCapybara(ctx, { x: a.x, y: a.y, anim: a.anim.state, color: spec.color, name: spec.name, crown: spec.orchestrator });
     if (spec.id === selected) {
       ctx.strokeStyle = '#f2c230';
-      ctx.strokeRect(s.x - 11.5, s.y - 20.5, 23, 23);
+      ctx.strokeRect(a.x - 15, a.y - 33, 30, 37);
     }
   }
   for (let i = envelopes.length - 1; i >= 0; i--) {
     const e = envelopes[i];
-    e.t += 0.015;
+    e.t += dt / ENVELOPE_MS;
     const t = Math.min(e.t, 1);
     const x = e.x0 + (e.x1 - e.x0) * t - 4;
     const y = e.y0 + (e.y1 - e.y0) * t - Math.sin(Math.PI * t) * 22;
@@ -132,4 +173,4 @@ function draw(): void {
 }
 
 showLog();
-draw();
+requestAnimationFrame(draw);

@@ -1,43 +1,98 @@
+/** Draws capybaras from the sprite atlas. Which picture to show is decided by animation.ts. */
+import { RENDER_SCALE } from '../config';
 import { PALETTE } from '../palette';
-import type { AgentState } from '../agents/types';
-import { px } from './draw';
+import type { AnimFrame } from './animation';
+import { ATLAS, FRAMES, type FrameName } from './capybaraAtlas';
+import type { Ctx } from './draw';
 
 export interface CapyDraw {
   x: number;
   y: number;
-  face: 1 | -1;
-  pose: AgentState;
-  hat: string;
+  anim: Pick<AnimFrame, 'pose' | 'facing' | 'frame' | 'mood' | 'moving'>;
+  color: string;
+  name?: string;
   crown?: boolean;
-  frame: number;
+}
+
+const atlas = new Image();
+atlas.src = new URL('../../assets/characters/capybara.png', import.meta.url).href;
+
+interface Picture { frame: FrameName; mirror: boolean; lift: number; tilt: number }
+
+export function pictureFor(anim: CapyDraw['anim']): Picture {
+  const { pose, facing, frame, mood, moving } = anim;
+  const mirror = facing === 'left';
+  const still = (name: FrameName, flip = false): Picture => ({ frame: name, mirror: flip, lift: 0, tilt: 0 });
+  const step = `${frame}` as '0' | '1' | '2' | '3';
+
+  if (moving && facing === 'up') {
+    // The sheet has no back-view walk cycle, so the back view bounces and rocks with each step.
+    const odd = frame % 2;
+    return { frame: pose === 'carry' ? 'carryBack' : 'back', mirror: false, lift: odd, tilt: odd ? (frame === 1 ? 0.05 : -0.05) : 0 };
+  }
+  if (pose === 'carry') return moving ? still(`carry${step}`, mirror) : still('carrying', mirror);
+  if (pose === 'walk') return still(`walk${step}`, mirror);
+  // Expression art is never mirrored, so marks like "?" and "zz" read correctly.
+  if (mood !== 'neutral') return still(mood);
+  if (pose === 'work') return still('working');
+  return facing === 'up' ? still('back') : still('idle', mirror);
+}
+
+function sprite(ctx: Ctx, name: FrameName, x: number, y: number, mirror: boolean, tilt: number): void {
+  if (!atlas.complete || !atlas.naturalWidth) return;
+  const i = FRAMES.indexOf(name);
+  const k = 1 / RENDER_SCALE;
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  // Snap to canvas pixels so standing capybaras stay sharp.
+  ctx.translate(Math.round(x * RENDER_SCALE) * k, Math.round(y * RENDER_SCALE) * k);
+  if (mirror) ctx.scale(-1, 1);
+  if (tilt) ctx.rotate(tilt);
+  ctx.drawImage(
+    atlas,
+    (i % ATLAS.cols) * ATLAS.cellW, Math.floor(i / ATLAS.cols) * ATLAS.cellH, ATLAS.cellW, ATLAS.cellH,
+    -ATLAS.anchorX * k, -ATLAS.anchorY * k, ATLAS.cellW * k, ATLAS.cellH * k,
+  );
+  ctx.restore();
+}
+
+function nameTag(ctx: Ctx, d: CapyDraw): void {
+  if (!d.name) return;
+  const label = d.crown ? `♛ ${d.name}` : d.name;
+  ctx.font = 'bold 5px "Trebuchet MS", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  const w = ctx.measureText(label).width + 5;
+  ctx.fillStyle = 'rgba(255,250,240,.92)';
+  ctx.fillRect(d.x - w / 2, d.y + 3, w, 7);
+  ctx.fillStyle = d.color;
+  ctx.fillRect(d.x - w / 2, d.y + 9, w, 1.25);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.fillText(label, d.x, d.y + 8);
 }
 
 /** Draw one capybara with its feet at (x, y). */
-export function drawCapybara(ctx: CanvasRenderingContext2D, d: CapyDraw): void {
-  const P = PALETTE.capybara;
-  const step = (d.frame >> 3) & 1;
-  const sink = d.pose === 'rest' ? 2 : 0;
-  const bob = d.pose === 'walk' && step ? -1 : 0;
-  const leg = d.pose === 'walk' ? (step ? 1 : -1) : 0;
-  const h = sink + bob;
+export function drawCapybara(ctx: Ctx, d: CapyDraw): void {
+  const p = pictureFor(d.anim);
+  ctx.fillStyle = 'rgba(60,45,20,.18)';
+  ctx.beginPath();
+  ctx.ellipse(d.x, d.y, 11, 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = d.color;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  sprite(ctx, p.frame, d.x, d.y - p.lift, p.mirror, p.tilt);
+  nameTag(ctx, d);
+}
+
+/** The capybara dozing in the hot spring, hidden below the waterline at `waterY`. */
+export function drawSoaker(ctx: Ctx, x: number, waterY: number): void {
   ctx.save();
-  ctx.translate(Math.round(d.x), Math.round(d.y));
-  ctx.scale(d.face, 1);
-  px(ctx, -8, 0, 16, 2, 'rgba(0,0,0,.2)');
-  px(ctx, -6 + leg, -3, 3, 3, P.leg);
-  px(ctx, 3 - leg, -3, 3, 3, P.leg);
-  px(ctx, -8, -11 + sink, 16, 9 - sink, P.outline);
-  px(ctx, -7, -10 + sink, 14, 7 - sink, P.body);
-  px(ctx, -6, -5, 12, 2, P.belly);
-  px(ctx, 3, -13 + h, 8, 8, P.outline);
-  px(ctx, 4, -12 + h, 6, 6, P.body);
-  px(ctx, 8, -10 + h, 3, 4, P.leg);
-  px(ctx, 10, -10 + h, 1, 1, P.eye);
-  px(ctx, 4, -14 + h, 2, 2, P.leg);
-  if (d.pose === 'rest') px(ctx, 6, -9 + h, 2, 1, P.eye);
-  else px(ctx, 7, -10 + h, 1, 2, P.eye);
-  px(ctx, 6, -7 + h, 2, 1, P.blush);
-  px(ctx, 4, -15 + h, 5, 2, d.hat);
-  if (d.crown) for (const k of [4, 6, 8]) px(ctx, k, -17 + h, 1, 2, d.hat);
+  ctx.beginPath();
+  ctx.rect(x - 24, waterY - 45, 48, 45);
+  ctx.clip();
+  sprite(ctx, 'sleepy', x, waterY + 11, false, 0);
   ctx.restore();
+  ctx.fillStyle = 'rgba(164,234,223,.9)';
+  ctx.fillRect(x - 13, waterY - 1, 26, 2);
 }
