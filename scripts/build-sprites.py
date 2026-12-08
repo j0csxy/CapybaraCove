@@ -122,3 +122,8 @@ def main():
 
 
 main()
+import importlib.util as _u
+_spec = _u.spec_from_file_location("build_accessories", __file__.replace("build-sprites.py", "build-accessories.py"))
+_mod = _u.module_from_spec(_spec)
+_spec.loader.exec_module(_mod)
+_mod.build()

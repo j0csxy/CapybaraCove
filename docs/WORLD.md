@@ -6,8 +6,8 @@ The island is a 480 x 336 pixel canvas. `src/world/zones.ts` lists every place o
 | --- | --- | --- | --- |
 | The Office | office | built | The shared floor |
 | Desks and Michael's tent | desk | built | One terminal session each |
-| Hot spring | recreation | built | Context compaction: an agent soaks while its memory is summarised |
-| Campfire | recreation | built | Idle spot between tasks |
+| Hot spring | recreation | built | Context compaction: an agent walks here at 80% context and soaks while its memory is summarised |
+| Campfire | recreation | built | Idle spot: agents nap here after 25 s with nothing to do |
 | Dock | dock | built | Inbound chat, webhooks and visitors |
 | Home lots (x6) | home | planned | An agent's private workspace, memory and decor |
 | Community garden | garden | planned, provisional | Long-running tasks grow as plants |

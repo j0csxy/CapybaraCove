@@ -1,12 +1,83 @@
 /**
  * One agent's body on the island: where it stands and what it is doing.
- * idle -> incoming -> working -> delivering -> reporting -> returning -> idle
+ *
+ * Everything an agent does on its feet has a reason:
+ *   - a task arrives, so it works at its desk and may carry the result to Michael;
+ *   - its context fills up, so it soaks in the hot spring while the context is summarised;
+ *   - it has had nothing to do for a while, so it naps by the campfire until the next task.
+ * Otherwise it stands completely still.
+ *
+ *   idle -> incoming -> working -> (waiting) -> delivering -> reporting -> returning -> idle
+ *   idle -> heading -> soaking -> waiting -> returning -> idle
+ *   idle -> heading -> resting -> (new task) incoming -> waiting -> returning -> working
  */
 import { AnimationController } from '../render/animation';
 
 export interface Point { x: number; y: number }
-export type Phase = 'idle' | 'incoming' | 'working' | 'delivering' | 'reporting' | 'returning';
-export type ActorEvent = 'started' | 'finished' | 'delivered' | 'home';
+export type Phase = 'idle' | 'incoming' | 'working' | 'waiting' | 'delivering' | 'reporting' | 'returning' | 'heading' | 'resting' | 'soaking';
+export type ActorEvent = 'started' | 'finished' | 'delivered' | 'home' | 'rest' | 'soak' | 'recovered';
+export type Place = 'campfire' | 'spring';
+
+/**
+ * The aisles between the desks are one capybara wide, so only one agent walks them at a time.
+ * Anyone else who is ready waits where they are, first come first served.
+ */
+export class Corridor {
+  private holder: Actor | null = null;
+  private line: Actor[] = [];
+
+  /** Join the line (once). Returns true when it is this actor's turn. */
+  request(a: Actor): boolean {
+    if (this.holder === a) return true;
+    if (!this.line.includes(a)) this.line.push(a);
+    if (!this.holder && this.line[0] === a) {
+      this.line.shift();
+      this.holder = a;
+      return true;
+    }
+    return false;
+  }
+
+  /** Take the aisle only if nobody is using it or waiting for it. For trips that can wait. */
+  tryAcquire(a: Actor): boolean {
+    if (this.holder === a) return true;
+    if (!this.holder && this.line.length === 0) {
+      this.holder = a;
+      return true;
+    }
+    return false;
+  }
+
+  release(a: Actor): void {
+    if (this.holder === a) this.holder = null;
+    this.line = this.line.filter((x) => x !== a);
+  }
+}
+
+/** A place that fits one capybara at a time, such as the hot spring. */
+export class Site {
+  occupant: Actor | null = null;
+
+  claim(a: Actor): boolean {
+    if (this.occupant && this.occupant !== a) return false;
+    this.occupant = a;
+    return true;
+  }
+
+  release(a: Actor): void {
+    if (this.occupant === a) this.occupant = null;
+  }
+}
+
+export interface Places {
+  corridor?: Corridor;
+  /** Shared by everyone: one soaker at a time. */
+  spring?: Site;
+  /** Routes from the desk to each place, ending on the spot where the agent stays. */
+  toMichael?: readonly Point[];
+  toCampfire?: readonly Point[];
+  toSpring?: readonly Point[];
+}
 
 export const TIMING = {
   /** World pixels per second. */
@@ -15,8 +86,17 @@ export const TIMING = {
   thinkingMs: 1800,
   happyMs: 1600,
   celebrateMs: 1200,
-  /** Idle this long and the capybara looks sleepy. It still does not move. */
-  sleepyAfterMs: 30000,
+  /** Idle this long at the desk and the capybara looks sleepy. It still does not move. */
+  sleepyAfterMs: 12000,
+  /** Idle this long and it walks to the campfire to nap. */
+  restAfterMs: 25000,
+  /** Time in the hot spring while the context is summarised. */
+  soakMs: 9000,
+  /** Context (percent) at which an agent goes to the spring, and what is left afterwards. */
+  compactAt: 80,
+  contextAfter: 12,
+  /** Context used per second of work. */
+  contextPerSecond: 2.4,
 } as const;
 
 export class Actor {
@@ -25,18 +105,36 @@ export class Actor {
   y: number;
   phase: Phase = 'idle';
   task = '';
+  /** How full the agent's context is, 0 to 100. */
+  context: number;
+  /** Where the body is when it is not at its desk. */
+  private at: 'desk' | Place = 'desk';
+  /** The place being walked to, or stayed at. */
+  private target: Place | undefined;
   private path: Point[] = [];
-  private route: readonly Point[] = [];
+  /** Route from the desk to wherever the agent is now. Walking back follows it in reverse. */
+  private away: readonly Point[] = [];
+  private handover = false;
+  private plan: 'deliver' | 'back' = 'back';
+  private workPending = false;
   private timer = 0;
   private workMs = 0;
   private idleMs = 0;
 
-  constructor(readonly home: Point) {
+  constructor(readonly home: Point, private readonly places: Places = {}, context = 0) {
     this.x = home.x;
     this.y = home.y;
+    this.context = context;
   }
 
-  get free(): boolean { return this.phase === 'idle'; }
+  /** Free to take a task: standing at the desk, or napping. */
+  get free(): boolean { return this.phase === 'idle' || this.phase === 'resting'; }
+
+  /** True if the current task ends with a walk to Michael. */
+  get walksOver(): boolean { return this.handover; }
+
+  /** The place the agent is heading to or staying at, if it is away from its desk. */
+  get destination(): Place | undefined { return this.target; }
 
   /** Something happened to an idle agent (a message sent or received): it is no longer sleepy. */
   stir(): void {
@@ -46,15 +144,18 @@ export class Actor {
 
   /**
    * Hand the agent a task. It reacts once `delayMs` has passed (the envelope's flight).
-   * `route` leads from the desk to where the result is delivered; leave it empty to stay put.
+   * With `handover` it carries its result to Michael; otherwise it celebrates at its desk.
+   * A napping agent wakes up and walks back to its desk first.
    */
-  assign(task: string, opts: { delayMs: number; workMs: number; route?: readonly Point[] }): boolean {
+  assign(task: string, opts: { delayMs: number; workMs: number; handover?: boolean }): boolean {
     if (!this.free) return false;
     this.task = task;
     this.phase = 'incoming';
     this.timer = opts.delayMs;
     this.workMs = opts.workMs;
-    this.route = opts.route ?? [];
+    this.handover = !!opts.handover && !!this.places.toMichael?.length;
+    this.idleMs = 0;
+    this.anim.setMood('neutral');
     return true;
   }
 
@@ -66,52 +167,87 @@ export class Actor {
       case 'idle':
         this.idleMs += dtMs;
         if (this.idleMs >= TIMING.sleepyAfterMs) this.anim.setMood('sleepy');
+        this.considerATrip();
         break;
       case 'incoming':
         this.timer -= dtMs;
         if (this.timer <= 0) {
-          this.phase = 'working';
-          this.timer = this.workMs;
-          this.idleMs = 0;
-          this.anim.setMood('neutral');
           this.anim.react('surprised', TIMING.surprisedMs);
-          events.push('started');
+          if (this.at === 'desk') {
+            this.startWork(events);
+          } else {
+            // Woken at the campfire: walk back to the desk, then start.
+            this.workPending = true;
+            this.plan = 'back';
+            this.phase = 'waiting';
+          }
         }
         break;
       case 'working': {
         this.timer -= dtMs;
+        this.context = Math.min(100, this.context + (TIMING.contextPerSecond * dtMs) / 1000);
         const elapsed = this.workMs - this.timer;
         const thinking = elapsed > TIMING.surprisedMs && elapsed < TIMING.surprisedMs + TIMING.thinkingMs;
         this.anim.setMood(thinking ? 'thinking' : 'neutral');
         if (this.timer <= 0) {
           this.anim.setMood('neutral');
           events.push('finished');
-          if (this.route.length) {
-            this.phase = 'delivering';
-            this.path = this.route.map((p) => ({ ...p }));
+          if (this.handover) {
+            this.plan = 'deliver';
+            this.phase = 'waiting';
           } else {
-            this.settle(events);
+            this.celebrate();
           }
         }
         break;
       }
+      case 'waiting':
+        // Ready to walk, but someone else is in the aisle. Stand still until it is our turn.
+        if (!this.places.corridor || this.places.corridor.request(this)) this.setOff();
+        break;
       case 'delivering':
         if (this.walk(dtMs)) {
           events.push('delivered');
-          this.anim.react('celebrating', TIMING.celebrateMs);
-          this.phase = 'reporting';
-          this.timer = TIMING.celebrateMs;
+          this.celebrate();
         }
         break;
       case 'reporting':
         this.timer -= dtMs;
         if (this.timer <= 0) {
-          this.phase = 'returning';
-          this.path = [...this.route.slice(0, -1)].reverse().concat(this.home).map((p) => ({ ...p }));
+          if (this.away.length) this.walkBack();
+          else this.settle(events);
+        }
+        break;
+      case 'heading':
+        if (this.walk(dtMs)) this.arrive(events);
+        break;
+      case 'resting':
+        // Asleep by the fire. Nothing moves until a task arrives.
+        break;
+      case 'soaking':
+        this.timer -= dtMs;
+        if (this.timer <= 0) {
+          this.context = TIMING.contextAfter;
+          this.anim.setMood('neutral');
+          this.anim.react('happy', TIMING.happyMs);
+          events.push('recovered');
+          this.plan = 'back';
+          this.phase = 'waiting';
         }
         break;
       case 'returning':
-        if (this.walk(dtMs)) this.settle(events);
+        if (this.walk(dtMs)) {
+          this.at = 'desk';
+          this.target = undefined;
+          this.away = [];
+          this.places.corridor?.release(this);
+          if (this.workPending) {
+            this.workPending = false;
+            this.startWork(events);
+          } else {
+            this.settle(events);
+          }
+        }
         break;
     }
 
@@ -123,10 +259,84 @@ export class Actor {
     return events;
   }
 
+  /** At the desk with nothing to do: maybe it is time for the hot spring or a nap. */
+  private considerATrip(): void {
+    const { corridor, spring, toSpring, toCampfire } = this.places;
+    if (this.at !== 'desk') return;
+    if (this.context >= TIMING.compactAt && toSpring && spring) {
+      if (!spring.claim(this)) return;
+      if (!corridor || corridor.tryAcquire(this)) this.leave('spring', toSpring);
+      else spring.release(this);
+    } else if (this.idleMs >= TIMING.restAfterMs && toCampfire) {
+      if (!corridor || corridor.tryAcquire(this)) this.leave('campfire', toCampfire);
+    }
+  }
+
+  private leave(place: Place, route: readonly Point[]): void {
+    this.target = place;
+    this.away = route;
+    this.path = route.map((p) => ({ ...p }));
+    this.phase = 'heading';
+    this.anim.setMood('neutral');
+  }
+
+  /** Our turn in the aisle: start the walk that was waiting. */
+  private setOff(): void {
+    if (this.plan === 'deliver') {
+      this.away = this.places.toMichael ?? [];
+      this.path = this.away.map((p) => ({ ...p }));
+      this.phase = 'delivering';
+    } else {
+      this.walkBack();
+    }
+  }
+
+  private walkBack(): void {
+    // Leaving the spring, so the next soaker may come in once we are out of the aisle.
+    if (this.at === 'spring') this.places.spring?.release(this);
+    this.path = [...this.away.slice(0, -1)].reverse().map((p) => ({ ...p }));
+    this.path.push({ ...this.home });
+    this.phase = 'returning';
+  }
+
+  private arrive(events: ActorEvent[]): void {
+    this.places.corridor?.release(this);
+    this.at = this.target ?? 'desk';
+    if (this.target === 'spring') {
+      this.phase = 'soaking';
+      this.timer = TIMING.soakMs;
+      this.anim.setMood('sleepy');
+      events.push('soak');
+    } else {
+      this.phase = 'resting';
+      this.anim.setMood('sleepy');
+      events.push('rest');
+    }
+  }
+
+  private startWork(events: ActorEvent[]): void {
+    this.phase = 'working';
+    this.timer = this.workMs;
+    this.idleMs = 0;
+    events.push('started');
+  }
+
+  /** Stop and celebrate where we stand. */
+  private celebrate(): void {
+    this.phase = 'reporting';
+    this.timer = TIMING.celebrateMs;
+    this.anim.react('celebrating', TIMING.celebrateMs);
+  }
+
   private settle(events: ActorEvent[]): void {
     this.phase = 'idle';
     this.idleMs = 0;
     this.task = '';
+    this.handover = false;
+    this.away = [];
+    this.at = 'desk';
+    this.target = undefined;
+    this.places.corridor?.release(this);
     this.anim.react('happy', TIMING.happyMs);
     events.push('home');
   }

@@ -35,7 +35,7 @@ Open `prototype/capybara-cove.html` in a browser for the fuller single-file demo
 | `npm run dev` | Start the dev server |
 | `npm run build` | Type-check, then build to `dist/` |
 | `npm run typecheck` | Type-check only |
-| `npm test` | Check the animation and agent behaviour rules |
+| `npm test` | Check the animation rules, then simulate crowds to confirm capybaras never overlap |
 | `npm run check:zones` | Fail if zones overlap, leave the map or sit in the water, or if trees, palms and seaweed stand on the wrong terrain |
 
 In the app, press **Z** for the zone map (built zones solid, planned zones dashed) and click a capybara to read its terminal.
@@ -67,7 +67,7 @@ capybara-cove/
 ├── docs/              ARCHITECTURE · WORLD · DESIGN
 ├── prototype/         single-file demo (open in a browser)
 ├── assets/third-party/  your licensed art goes here (git-ignored)
-├── scripts/           check-zones.ts
+├── scripts/           check-zones.ts · build-sprites.py · build-accessories.py · test-animation.ts · sim.ts
 └── src/
     ├── main.ts        entry point
     ├── config.ts      world size
@@ -75,7 +75,7 @@ capybara-cove/
     ├── world/         island.ts · zones.ts · decor.ts · routes.ts
     ├── agents/        types.ts · roster.ts · adapter.ts · actor.ts
     ├── hive/          mailbox.ts
-    └── render/        animation.ts · capybara.ts · capybaraAtlas.ts · props.ts · scenery.ts · draw.ts
+    └── render/        accessoryAtlas.ts (generated) · animation.ts · capybara.ts · capybaraAtlas.ts · props.ts · scenery.ts · draw.ts
 ```
 
 ## Credits and licensing

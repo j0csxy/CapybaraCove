@@ -2,6 +2,7 @@
 import { RENDER_SCALE } from '../config';
 import { PALETTE } from '../palette';
 import type { AnimFrame } from './animation';
+import { ACCESSORIES, ACCESSORY_ROWS, type Accessory } from './accessoryAtlas';
 import { ATLAS, FRAMES, type FrameName } from './capybaraAtlas';
 import type { Ctx } from './draw';
 
@@ -10,12 +11,15 @@ export interface CapyDraw {
   y: number;
   anim: Pick<AnimFrame, 'pose' | 'facing' | 'frame' | 'mood' | 'moving'>;
   color: string;
+  accessory?: Accessory;
   name?: string;
   crown?: boolean;
 }
 
 const atlas = new Image();
 atlas.src = new URL('../../assets/characters/capybara.png', import.meta.url).href;
+const accessories = new Image();
+accessories.src = new URL('../../assets/characters/accessories.png', import.meta.url).href;
 
 interface Picture { frame: FrameName; mirror: boolean; lift: number; tilt: number }
 
@@ -38,7 +42,7 @@ export function pictureFor(anim: CapyDraw['anim']): Picture {
   return facing === 'up' ? still('back') : still('idle', mirror);
 }
 
-function sprite(ctx: Ctx, name: FrameName, x: number, y: number, mirror: boolean, tilt: number): void {
+function sprite(ctx: Ctx, name: FrameName, x: number, y: number, mirror: boolean, tilt: number, wear?: Accessory): void {
   if (!atlas.complete || !atlas.naturalWidth) return;
   const i = FRAMES.indexOf(name);
   const k = 1 / RENDER_SCALE;
@@ -49,11 +53,13 @@ function sprite(ctx: Ctx, name: FrameName, x: number, y: number, mirror: boolean
   ctx.translate(Math.round(x * RENDER_SCALE) * k, Math.round(y * RENDER_SCALE) * k);
   if (mirror) ctx.scale(-1, 1);
   if (tilt) ctx.rotate(tilt);
-  ctx.drawImage(
-    atlas,
-    (i % ATLAS.cols) * ATLAS.cellW, Math.floor(i / ATLAS.cols) * ATLAS.cellH, ATLAS.cellW, ATLAS.cellH,
-    -ATLAS.anchorX * k, -ATLAS.anchorY * k, ATLAS.cellW * k, ATLAS.cellH * k,
-  );
+  const sx = (i % ATLAS.cols) * ATLAS.cellW;
+  const sy = Math.floor(i / ATLAS.cols) * ATLAS.cellH;
+  const put = (img: HTMLImageElement, top: number): void =>
+    ctx.drawImage(img, sx, top + sy, ATLAS.cellW, ATLAS.cellH, -ATLAS.anchorX * k, -ATLAS.anchorY * k, ATLAS.cellW * k, ATLAS.cellH * k);
+  put(atlas, 0);
+  // The accessory has the same layout as the body, so it follows every pose, mirror and tilt.
+  if (wear && accessories.complete && accessories.naturalWidth) put(accessories, ACCESSORIES.indexOf(wear) * ACCESSORY_ROWS * ATLAS.cellH);
   ctx.restore();
 }
 
@@ -81,17 +87,17 @@ export function drawCapybara(ctx: Ctx, d: CapyDraw): void {
   ctx.strokeStyle = d.color;
   ctx.lineWidth = 1;
   ctx.stroke();
-  sprite(ctx, p.frame, d.x, d.y - p.lift, p.mirror, p.tilt);
+  sprite(ctx, p.frame, d.x, d.y - p.lift, p.mirror, p.tilt, d.accessory);
   nameTag(ctx, d);
 }
 
 /** The capybara dozing in the hot spring, hidden below the waterline at `waterY`. */
-export function drawSoaker(ctx: Ctx, x: number, waterY: number): void {
+export function drawSoaker(ctx: Ctx, x: number, waterY: number, accessory?: Accessory): void {
   ctx.save();
   ctx.beginPath();
   ctx.rect(x - 24, waterY - 45, 48, 45);
   ctx.clip();
-  sprite(ctx, 'sleepy', x, waterY + 11, false, 0);
+  sprite(ctx, 'sleepy', x, waterY + 11, false, 0, accessory);
   ctx.restore();
   ctx.fillStyle = 'rgba(164,234,223,.9)';
   ctx.fillRect(x - 13, waterY - 1, 26, 2);

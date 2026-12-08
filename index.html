@@ -17,6 +17,13 @@
     canvas { display:block; width:100%; height:auto; cursor:pointer; }
     aside { flex:1 1 300px; max-width:420px; border:3px solid var(--edge); border-radius:6px; background:var(--panel); padding:10px; }
     #who { margin:0 0 6px; font:600 13px "Courier New", monospace; }
+    #status { margin:0 0 8px; font-size:13px; min-height:1.4em; }
+    #meter { margin:0 0 8px; }
+    #meter[hidden] { display:none; }
+    #meter-track { height:8px; border-radius:4px; background:rgba(0,0,0,.15); overflow:hidden; }
+    #meter-bar { height:100%; width:0; background:#6aa84f; transition:width .3s; }
+    #meter-bar[data-hot="yes"] { background:#d9822b; }
+    #meter-text { font:11px "Courier New", monospace; opacity:.8; }
     #log { margin:0; height:220px; overflow:auto; padding:8px; border-radius:4px; background:var(--term); color:var(--termink); font:12px/1.5 "Courier New", monospace; white-space:pre-wrap; }
   </style>
 </head>
@@ -27,7 +34,7 @@
   </header>
   <main>
     <div class="floor"><canvas id="floor" aria-label="Capybara Cove island"></canvas></div>
-    <aside><p id="who"></p><pre id="log" aria-live="off"></pre></aside>
+    <aside><p id="who"></p><p id="status"></p><div id="meter"><div id="meter-track"><div id="meter-bar"></div></div><span id="meter-text"></span></div><pre id="log" aria-live="off"></pre></aside>
   </main>
   <script type="module" src="/src/main.ts"></script>
 </body>

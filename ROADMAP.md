@@ -9,7 +9,7 @@ Each phase adds a new kind of place to the island and a new idea to the agent ha
 - [x] Six staked home lots
 - [x] Zone registry with automated checks
 - [x] Stilt-hut desks, tent, spring, dock and scenery drawn in `src/`
-- [ ] Port the walking and napping behaviour from the prototype into `src/`
+- [x] Port the walking and napping behaviour from the prototype into `src/` (aisle walking, campfire naps, hot-spring compaction)
 
 ## Phase 1: Real agents
 - [ ] Adapter that runs a CLI agent in a pseudo-terminal and streams output
