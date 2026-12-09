@@ -56,7 +56,7 @@ export const ZONES: readonly Zone[] = [
   { id: 'campfire', name: 'Campfire', kind: 'recreation', status: 'built', parent: 'office', rect: { x: O.x + 222, y: O.y + 118, w: 36, h: 22 }, purpose: 'Idle spot: agents rest here between tasks.' },
   { id: 'dock', name: 'Dock', kind: 'dock', status: 'built', rect: { x: 436, y: 186, w: 44, h: 12 }, purpose: 'Where the outside world arrives: chat bridges, webhooks, visiting agents.' },
   ...HOME_OWNERS.map(([id, name], i): Zone => ({
-    id: `home-${id}`, name: `${name}'s lot`, kind: 'home', status: 'planned', owner: id,
+    id: `home-${id}`, name: `${name}'s lot`, kind: 'home', status: 'built', owner: id,
     rect: { x: 92 + i * 52, y: 250, w: 32, h: 22 },
     purpose: 'A private home: the agent’s own workspace, memory folder and decor.',
   })),

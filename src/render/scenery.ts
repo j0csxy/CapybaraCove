@@ -1,6 +1,7 @@
 import { WORLD } from '../config';
-import { PALETTE } from '../palette';
 import { ROSTER } from '../agents/roster';
+import type { HomeStore } from '../world/homes';
+import { PALETTE } from '../palette';
 import { CHEST, FLOWERS, PALMS, PINES, ROCKS, WEEDS } from '../world/decor';
 import { zoneById, ZONES, type Rect } from '../world/zones';
 import { px, type Ctx } from './draw';
@@ -27,10 +28,6 @@ export function paintScenery(ctx: Ctx): void {
   prop.tent(ctx, need('tent-michael'));
   for (const z of ZONES) {
     if (z.kind === 'desk' && z.id !== 'tent-michael') prop.stiltDesk(ctx, z.rect);
-    if (z.kind === 'home') {
-      const owner = ROSTER.find((a) => a.id === z.owner);
-      prop.lot(ctx, z.rect, owner?.name ?? z.name);
-    }
   }
 
   // Map title, in the open water above the island.
@@ -42,6 +39,32 @@ export function paintScenery(ctx: Ctx): void {
   ctx.fillText('Capybara Cove', WORLD.width / 2, 17);
   ctx.shadowColor = 'transparent';
   ctx.shadowOffsetY = 0;
+}
+
+/** Home lots change as agents build and finish work, so they are drawn every frame, not painted once. */
+export function paintHomes(
+  ctx: Ctx,
+  homes: HomeStore,
+  now: number,
+  state: { frame: number; hover: string | undefined; indoors: (id: string) => boolean },
+): void {
+  for (const z of ZONES) {
+    if (z.kind !== 'home' || !z.owner) continue;
+    const owner = ROSTER.find((a) => a.id === z.owner);
+    if (!owner) continue;
+    const p = homes.progress(owner.id, now);
+    if (p === 0) {
+      prop.emptyLot(ctx, z.rect, owner.name, state.hover === owner.id);
+    } else {
+      prop.cottage(ctx, z.rect, {
+        color: owner.color,
+        lit: state.indoors(owner.id),
+        decor: homes.unlocked(owner.id).map((d) => d.id),
+        progress: p,
+        t: state.frame,
+      });
+    }
+  }
 }
 
 /** Things that move at the camp: fire and steam. */

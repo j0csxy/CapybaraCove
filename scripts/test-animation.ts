@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { Actor, Corridor, Site, TIMING } from '../src/agents/actor';
 import { AnimationController } from '../src/render/animation';
 import { Cell, generateIsland, kindAt } from '../src/world/island';
-import { REST_ORDER, restSpot, routeToCampfire, routeToMichael, routeToSpring, soakSpot } from '../src/world/routes';
-import { island, normalDay, OVERLAP, places, rush } from './sim';
+import { REST_ORDER, doorstep, restSpot, routeRestToCottage, routeToCampfire, routeToCottage, routeToMichael, routeToSpring, soakSpot } from '../src/world/routes';
+import { BUILD_MS, DECOR, HomeStore } from '../src/world/homes';
+import { evening, island, normalDay, OVERLAP, places, rush } from './sim';
 import { ZONES, zoneById } from '../src/world/zones';
 
 let passed = 0;
@@ -284,6 +285,125 @@ test('a busy agent does not nap, and Michael never leaves his tent', () => {
   for (let i = 0; i < 60000; i++) boss.update(16);
   assert.deepEqual([boss.x, boss.y], [boss.home.x, boss.home.y]);
   assert.equal(boss.phase, 'idle');
+});
+
+
+test('every cottage route stays on land, clear of huts, the tent and the other cottages, and ends at the doorstep', () => {
+  const land = generateIsland();
+  const huts = [
+    ...ZONES.filter((z) => z.id.startsWith('desk-')).map((z) => ({ id: z.id, x: z.rect.x - 2, y: z.rect.y - 13, w: 30, h: 35 })),
+    { id: 'tent', x: 232, y: 96, w: 48, h: 40 },
+  ];
+  // A cottage fills its lot; its roof, chimney and flag stand a few pixels above it.
+  const lots = ZONES.filter((z) => z.kind === 'home').map((z) => ({ id: z.id, x: z.rect.x - 1, y: z.rect.y - 4, w: z.rect.w + 2, h: z.rect.h + 6 }));
+  const blocks = [...huts, ...lots];
+  const ids = ['michael', ...REST_ORDER];
+  for (const id of ids) {
+    const seat = id === 'michael' ? zoneById('tent-michael')!.seat! : zoneById(`desk-${id}`)!.seat!;
+    const trips: Array<[string, Array<{ x: number; y: number }>]> = [['from the desk', [seat, ...routeToCottage(id)]]];
+    if (id !== 'michael') trips.push(['from the campfire', [restSpot(id)!, ...routeRestToCottage(id)]]);
+    for (const [name, points] of trips) {
+      const door = doorstep(id)!;
+      assert.deepEqual(points[points.length - 1], door, `${id} ${name} ends at the doorstep`);
+      for (let i = 1; i < points.length; i++) {
+        for (let k = 0; k <= 100; k++) {
+          const x = points[i - 1].x + ((points[i].x - points[i - 1].x) * k) / 100;
+          const y = points[i - 1].y + ((points[i].y - points[i - 1].y) * k) / 100;
+          const hit = blocks.find((h) => x > h.x && x < h.x + h.w && y > h.y && y < h.y + h.h);
+          assert.ok(!hit, `${id} ${name} crosses ${hit?.id} at ${Math.round(x)},${Math.round(y)}`);
+          assert.ok(kindAt(land, x, y) >= Cell.Sand, `${id} ${name} leaves the land at ${Math.round(x)},${Math.round(y)}`);
+        }
+      }
+    }
+  }
+});
+
+test('a home is built over a few seconds, remembers its owner and unlocks decor with finished work', () => {
+  const memory = new Map<string, string>();
+  const storage = { getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => void memory.set(k, v) };
+  const homes = new HomeStore(storage);
+  assert.equal(homes.progress('mochi', 0), 0);
+  assert.ok(homes.build('mochi', 1000));
+  assert.ok(!homes.build('mochi', 1500), 'cannot start twice');
+  assert.deepEqual(homes.tick(1000 + BUILD_MS - 1), []);
+  assert.ok(homes.progress('mochi', 1000 + BUILD_MS / 2) > 0.4);
+  assert.deepEqual(homes.tick(1000 + BUILD_MS), ['mochi']);
+  assert.ok(homes.has('mochi') && homes.progress('mochi', 0) === 1);
+  const unlocked: string[] = [];
+  for (let i = 0; i < 20; i++) { const d = homes.record('mochi'); if (d) unlocked.push(d.id); }
+  assert.deepEqual(unlocked, DECOR.map((d) => d.id), 'each item unlocks once, in order');
+  assert.equal(homes.next('mochi'), undefined);
+  // A new session in the same browser sees the same homes.
+  const again = new HomeStore(storage);
+  assert.ok(again.has('mochi') && !again.has('kiwi'));
+  assert.equal(again.tasks('mochi'), 20);
+  // Bad saved data is ignored.
+  assert.ok(!new HomeStore({ getItem: () => '{nope', setItem: () => undefined }).has('mochi'));
+});
+
+test('at the end of the session an agent walks home and goes inside; a new session brings it back to its desk', () => {
+  const corridor = new Corridor();
+  const seat = zoneById('desk-kiwi')!.seat!;
+  const kiwi = new Actor(seat, { corridor, ...places('kiwi', corridor, new Site(), true) });
+  kiwi.endSession();
+  const events: string[] = [];
+  for (let t = 0; t < 120000 && !kiwi.indoors; t += 16) events.push(...kiwi.update(16));
+  assert.ok(kiwi.indoors, 'went inside');
+  assert.deepEqual(events.filter((e) => e === 'indoors'), ['indoors']);
+  const door = doorstep('kiwi')!;
+  assert.deepEqual({ x: kiwi.x, y: kiwi.y }, door);
+  for (let i = 0; i < 600; i++) kiwi.update(16);
+  assert.ok(kiwi.indoors && kiwi.x === door.x && kiwi.y === door.y, 'stays put indoors');
+  assert.equal(kiwi.assign('t', { delayMs: 10, workMs: 10 }), false, 'cannot be given work while asleep');
+  kiwi.startSession();
+  const back: string[] = [];
+  for (let t = 0; t < 120000 && kiwi.phase !== 'idle'; t += 16) back.push(...kiwi.update(16));
+  assert.equal(kiwi.phase, 'idle');
+  assert.deepEqual({ x: kiwi.x, y: kiwi.y }, seat);
+  assert.ok(back.includes('outdoors'));
+});
+
+test('without a cottage the session ends at the campfire; a busy agent finishes first; a napper goes straight home', () => {
+  const none = island();
+  none.workers[0].endSession();
+  for (let t = 0; t < 60000; t += 16) none.workers[0].update(16);
+  assert.equal(none.workers[0].phase, 'resting', 'no cottage: naps by the campfire');
+
+  const { workers } = island(() => 0, ['mochi', 'biscuit']);
+  const [mochi, biscuit] = workers;
+  biscuit.assign('t', { delayMs: 100, workMs: 6000 });
+  biscuit.endSession();
+  for (let t = 0; t < 4000; t += 16) biscuit.update(16);
+  assert.equal(biscuit.phase, 'working', 'finishes the task before leaving');
+  for (let t = 0; t < 120000 && !biscuit.indoors; t += 16) biscuit.update(16);
+  assert.ok(biscuit.indoors);
+
+  // Napping first, then the session ends: no detour via the desk.
+  for (let t = 0; t < TIMING.restAfterMs + 30000 && mochi.phase !== 'resting'; t += 16) mochi.update(16);
+  assert.equal(mochi.phase, 'resting');
+  mochi.endSession();
+  let sawDesk = false;
+  const seat = zoneById('desk-mochi')!.seat!;
+  for (let t = 0; t < 120000 && !mochi.indoors; t += 16) {
+    mochi.update(16);
+    if (Math.hypot(mochi.x - seat.x, mochi.y - seat.y) < 4) sawDesk = true;
+  }
+  assert.ok(mochi.indoors && !sawDesk);
+});
+
+test('an evening: everyone goes home without crowding, sleeps still, and comes back', () => {
+  const sets: string[][] = [['michael', ...REST_ORDER], ['michael', 'mochi', 'kiwi'], []];
+  for (const homes of sets) {
+    for (let seed = 1; seed <= 6; seed++) {
+      const r = evening(seed, homes);
+      const label = `homes ${homes.length}, seed ${seed}`;
+      assert.equal(r.crowded, 0, `${label}: crowded (closest ${r.closest.toFixed(1)})`);
+      assert.ok(r.allHome, `${label}: not everyone got to bed (${r.secondsToBed}s)`);
+      assert.equal(r.indoorsMoved, 0, `${label}: someone indoors moved`);
+      assert.ok(r.allBack, `${label}: not everyone came back (${r.secondsBack}s)`);
+      assert.ok(r.secondsToBed < 200, `${label}: bedtime took ${r.secondsToBed}s`);
+    }
+  }
 });
 
 console.log(`${passed} animation tests OK`);

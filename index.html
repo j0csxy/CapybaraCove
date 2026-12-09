@@ -17,6 +17,9 @@
     canvas { display:block; width:100%; height:auto; cursor:pointer; }
     aside { flex:1 1 300px; max-width:420px; border:3px solid var(--edge); border-radius:6px; background:var(--panel); padding:10px; }
     #who { margin:0 0 6px; font:600 13px "Courier New", monospace; }
+    #session { float:right; font:600 12px "Trebuchet MS", system-ui, sans-serif; padding:4px 10px; border:2px solid var(--edge); border-radius:4px; background:var(--bg); color:var(--ink); cursor:pointer; }
+    #session:hover { filter:brightness(1.05); }
+    #home { margin:0 0 8px; font-size:12px; white-space:pre-line; opacity:.9; }
     #status { margin:0 0 8px; font-size:13px; min-height:1.4em; }
     #meter { margin:0 0 8px; }
     #meter[hidden] { display:none; }
@@ -34,7 +37,7 @@
   </header>
   <main>
     <div class="floor"><canvas id="floor" aria-label="Capybara Cove island"></canvas></div>
-    <aside><p id="who"></p><p id="status"></p><div id="meter"><div id="meter-track"><div id="meter-bar"></div></div><span id="meter-text"></span></div><pre id="log" aria-live="off"></pre></aside>
+    <aside><button id="session" type="button">End session</button><p id="who"></p><p id="status"></p><div id="meter"><div id="meter-track"><div id="meter-bar"></div></div><span id="meter-text"></span></div><p id="home"></p><pre id="log" aria-live="off"></pre></aside>
   </main>
   <script type="module" src="/src/main.ts"></script>
 </body>

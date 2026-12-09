@@ -4,19 +4,21 @@
  * Everything an agent does on its feet has a reason:
  *   - a task arrives, so it works at its desk and may carry the result to Michael;
  *   - its context fills up, so it soaks in the hot spring while the context is summarised;
- *   - it has had nothing to do for a while, so it naps by the campfire until the next task.
+ *   - it has had nothing to do for a while, so it naps by the campfire until the next task;
+ *   - the session ends, so it walks home to its cottage (if it has one) and goes inside.
  * Otherwise it stands completely still.
  *
  *   idle -> incoming -> working -> (waiting) -> delivering -> reporting -> returning -> idle
  *   idle -> heading -> soaking -> waiting -> returning -> idle
  *   idle -> heading -> resting -> (new task) incoming -> waiting -> returning -> working
+ *   idle -> heading -> indoors -> (new session) waiting -> returning -> idle
  */
 import { AnimationController } from '../render/animation';
 
 export interface Point { x: number; y: number }
-export type Phase = 'idle' | 'incoming' | 'working' | 'waiting' | 'delivering' | 'reporting' | 'returning' | 'heading' | 'resting' | 'soaking';
-export type ActorEvent = 'started' | 'finished' | 'delivered' | 'home' | 'rest' | 'soak' | 'recovered';
-export type Place = 'campfire' | 'spring';
+export type Phase = 'idle' | 'incoming' | 'working' | 'waiting' | 'delivering' | 'reporting' | 'returning' | 'heading' | 'resting' | 'soaking' | 'indoors';
+export type ActorEvent = 'started' | 'finished' | 'delivered' | 'home' | 'rest' | 'soak' | 'recovered' | 'indoors' | 'outdoors';
+export type Place = 'campfire' | 'spring' | 'cottage';
 
 /**
  * The aisles between the desks are one capybara wide, so only one agent walks them at a time.
@@ -77,6 +79,10 @@ export interface Places {
   toMichael?: readonly Point[];
   toCampfire?: readonly Point[];
   toSpring?: readonly Point[];
+  /** Set once the agent's cottage is built. */
+  toCottage?: readonly Point[];
+  /** The shorter way to the cottage from the napping spot. */
+  restToCottage?: readonly Point[];
 }
 
 export const TIMING = {
@@ -120,6 +126,8 @@ export class Actor {
   private timer = 0;
   private workMs = 0;
   private idleMs = 0;
+  /** The session is over: go home, or to the campfire if there is no cottage. */
+  private dayOver = false;
 
   constructor(readonly home: Point, private readonly places: Places = {}, context = 0) {
     this.x = home.x;
@@ -135,6 +143,21 @@ export class Actor {
 
   /** The place the agent is heading to or staying at, if it is away from its desk. */
   get destination(): Place | undefined { return this.target; }
+
+  /** True while the agent is inside its cottage (not drawn). */
+  get indoors(): boolean { return this.phase === 'indoors'; }
+
+  /** The session is over. Finish what is in hand, then go home. */
+  endSession(): void { this.dayOver = true; }
+
+  /** A new session: come out of the cottage and walk back to the desk. */
+  startSession(): void {
+    this.dayOver = false;
+    if (this.phase === 'indoors') {
+      this.plan = 'back';
+      this.phase = 'waiting';
+    }
+  }
 
   /** Something happened to an idle agent (a message sent or received): it is no longer sleepy. */
   stir(): void {
@@ -203,7 +226,7 @@ export class Actor {
       }
       case 'waiting':
         // Ready to walk, but someone else is in the aisle. Stand still until it is our turn.
-        if (!this.places.corridor || this.places.corridor.request(this)) this.setOff();
+        if (!this.places.corridor || this.places.corridor.request(this)) this.setOff(events);
         break;
       case 'delivering':
         if (this.walk(dtMs)) {
@@ -214,15 +237,26 @@ export class Actor {
       case 'reporting':
         this.timer -= dtMs;
         if (this.timer <= 0) {
-          if (this.away.length) this.walkBack();
+          if (this.away.length) this.walkBack(events);
           else this.settle(events);
         }
         break;
       case 'heading':
         if (this.walk(dtMs)) this.arrive(events);
         break;
-      case 'resting':
-        // Asleep by the fire. Nothing moves until a task arrives.
+      case 'resting': {
+        // Asleep by the fire. Nothing moves until a task arrives, or the day is over and there is a home to go to.
+        const { corridor, restToCottage, toCottage } = this.places;
+        if (this.dayOver && toCottage?.length && restToCottage?.length && (!corridor || corridor.tryAcquire(this))) {
+          this.target = 'cottage';
+          this.away = toCottage;
+          this.path = restToCottage.map((p) => ({ ...p }));
+          this.phase = 'heading';
+          this.anim.setMood('neutral');
+        }
+        break;
+      }
+      case 'indoors':
         break;
       case 'soaking':
         this.timer -= dtMs;
@@ -263,6 +297,12 @@ export class Actor {
   private considerATrip(): void {
     const { corridor, spring, toSpring, toCampfire } = this.places;
     if (this.at !== 'desk') return;
+    if (this.dayOver) {
+      const { toCottage } = this.places;
+      if (toCottage?.length && (!corridor || corridor.tryAcquire(this))) this.leave('cottage', toCottage);
+      else if (!toCottage?.length && toCampfire && (!corridor || corridor.tryAcquire(this))) this.leave('campfire', toCampfire);
+      return;
+    }
     if (this.context >= TIMING.compactAt && toSpring && spring) {
       if (!spring.claim(this)) return;
       if (!corridor || corridor.tryAcquire(this)) this.leave('spring', toSpring);
@@ -281,17 +321,18 @@ export class Actor {
   }
 
   /** Our turn in the aisle: start the walk that was waiting. */
-  private setOff(): void {
+  private setOff(events: ActorEvent[]): void {
     if (this.plan === 'deliver') {
       this.away = this.places.toMichael ?? [];
       this.path = this.away.map((p) => ({ ...p }));
       this.phase = 'delivering';
     } else {
-      this.walkBack();
+      this.walkBack(events);
     }
   }
 
-  private walkBack(): void {
+  private walkBack(events?: ActorEvent[]): void {
+    if (this.at === 'cottage') events?.push('outdoors');
     // Leaving the spring, so the next soaker may come in once we are out of the aisle.
     if (this.at === 'spring') this.places.spring?.release(this);
     this.path = [...this.away.slice(0, -1)].reverse().map((p) => ({ ...p }));
@@ -302,7 +343,11 @@ export class Actor {
   private arrive(events: ActorEvent[]): void {
     this.places.corridor?.release(this);
     this.at = this.target ?? 'desk';
-    if (this.target === 'spring') {
+    if (this.target === 'cottage') {
+      this.phase = 'indoors';
+      this.anim.setMood('neutral');
+      events.push('indoors');
+    } else if (this.target === 'spring') {
       this.phase = 'soaking';
       this.timer = TIMING.soakMs;
       this.anim.setMood('sleepy');

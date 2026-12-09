@@ -1,6 +1,6 @@
 /** Crowd simulations used by the tests. */
 import { Actor, Corridor, Site, type ActorEvent, type Places } from '../src/agents/actor';
-import { REST_ORDER, restSpot, routeToCampfire, routeToMichael, routeToSpring } from '../src/world/routes';
+import { REST_ORDER, restSpot, routeRestToCottage, routeToCampfire, routeToCottage, routeToMichael, routeToSpring } from '../src/world/routes';
 import { zoneById } from '../src/world/zones';
 
 const IDS = REST_ORDER;
@@ -8,15 +8,20 @@ const IDS = REST_ORDER;
 /** Two capybaras closer than this (in world pixels) count as overlapping. */
 export const OVERLAP = 12;
 
-export function places(id: string, corridor: Corridor, spring: Site): Places {
-  return { corridor, spring, toMichael: routeToMichael(id), toCampfire: routeToCampfire(id), toSpring: routeToSpring(id) };
+export function places(id: string, corridor: Corridor, spring: Site, hasHome = false): Places {
+  const p: Places = { corridor, spring, toMichael: routeToMichael(id), toCampfire: routeToCampfire(id), toSpring: routeToSpring(id) };
+  if (hasHome) { p.toCottage = routeToCottage(id); p.restToCottage = routeRestToCottage(id); }
+  return p;
 }
 
-export function island(startContext: (i: number) => number = () => 0) {
+/** `homes` lists who has a cottage (Michael is 'michael'). */
+export function island(startContext: (i: number) => number = () => 0, homes: readonly string[] = []) {
   const corridor = new Corridor();
   const spring = new Site();
-  const boss = new Actor(zoneById('tent-michael')!.seat!);
-  const workers = IDS.map((id, i) => new Actor(zoneById(`desk-${id}`)!.seat!, places(id, corridor, spring), startContext(i)));
+  const bossPlaces: Places = { corridor };
+  if (homes.includes('michael')) bossPlaces.toCottage = routeToCottage('michael');
+  const boss = new Actor(zoneById('tent-michael')!.seat!, bossPlaces);
+  const workers = IDS.map((id, i) => new Actor(zoneById(`desk-${id}`)!.seat!, places(id, corridor, spring, homes.includes(id)), startContext(i)));
   return { boss, workers, everyone: [boss, ...workers], corridor, spring };
 }
 
@@ -111,5 +116,70 @@ export function normalDay(seed: number, minutes = 10): DayReport {
       }
     }
   }
+  return r;
+}
+
+export interface EveningReport {
+  crowded: number;
+  closest: number;
+  /** Everyone with a cottage ended up indoors; everyone without one is resting at the campfire or still at a desk. */
+  allHome: boolean;
+  /** Seconds from "end session" until the last one went in. */
+  secondsToBed: number;
+  /** After "start session", everyone is back at a desk, idle. */
+  allBack: boolean;
+  secondsBack: number;
+  /** Frames where an indoor capybara moved. */
+  indoorsMoved: number;
+  events: Record<string, number>;
+}
+
+/** A busy few minutes, then the session ends (some agents napping, some working), then it starts again. */
+export function evening(seed: number, homes: readonly string[]): EveningReport {
+  const rand = lcg(seed);
+  const { boss, workers, everyone } = island(() => 10 + rand() * 60, homes);
+  const r: EveningReport = { crowded: 0, closest: Infinity, allHome: false, secondsToBed: 0, allBack: false, secondsBack: 0, indoorsMoved: 0, events: {} };
+  const all = [boss, ...workers];
+  const names = ['michael', ...IDS];
+  const step = (): void => {
+    all.forEach((a) => { for (const e of a.update(16)) r.events[e] = (r.events[e] ?? 0) + 1; });
+    for (let i = 0; i < everyone.length; i++) {
+      if (everyone[i].indoors) continue;
+      for (let j = i + 1; j < everyone.length; j++) {
+        if (everyone[j].indoors) continue;
+        const d = Math.hypot(everyone[i].x - everyone[j].x, everyone[i].y - everyone[j].y);
+        r.closest = Math.min(r.closest, d);
+        if (d < OVERLAP) r.crowded++;
+      }
+    }
+  };
+  // Work for a while so some are mid-task and some are napping.
+  let next = 1000;
+  for (let t = 0; t < 120000; t += 16) {
+    if (t >= next) {
+      next = t + 4000 + rand() * 12000;
+      const free = workers.filter((w) => w.free);
+      free[Math.floor(rand() * free.length)]?.assign('t', { delayMs: 1100, workMs: 7000 + rand() * 8000, handover: rand() < 0.4 });
+    }
+    step();
+  }
+  all.forEach((a) => a.endSession());
+  const rested = (a: Actor, name: string): boolean => (homes.includes(name) ? a.indoors : a.phase === 'resting' || a.phase === 'idle');
+  let t = 0;
+  for (; t < 400000 && !all.every((a, i) => rested(a, names[i])); t += 16) step();
+  r.secondsToBed = t / 1000;
+  r.allHome = all.every((a, i) => rested(a, names[i]));
+  const still = all.map((a) => ({ x: a.x, y: a.y }));
+  for (let k = 0; k < 600; k++) {
+    step();
+    all.forEach((a, i) => { if (a.indoors && (a.x !== still[i].x || a.y !== still[i].y)) r.indoorsMoved++; });
+  }
+  all.forEach((a) => a.startSession());
+  let u = 0;
+  // Those that napped at the campfire stay there until a task arrives, so "back" means: nobody is indoors or walking.
+  const settled = (a: Actor): boolean => a.phase === 'idle' || a.phase === 'resting';
+  for (; u < 400000 && !all.every(settled); u += 16) step();
+  r.secondsBack = u / 1000;
+  r.allBack = all.every(settled);
   return r;
 }

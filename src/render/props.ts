@@ -110,3 +110,128 @@ export function spring(ctx: Ctx, r: Rect): void {
 export function campfireLogs(ctx: Ctx, r: Rect): void {
   px(ctx, r.x, r.y + 10, 36, 4, '#4a3320');
 }
+
+/** Darken a #rrggbb colour by a factor between 0 and 1. */
+function shade(hex: string, k: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const c = (v: number): number => Math.round(v * k);
+  return `rgb(${c((n >> 16) & 255)},${c((n >> 8) & 255)},${c(n & 255)})`;
+}
+
+export interface CottageLook {
+  /** The agent's colour, used for the roof. */
+  color: string;
+  /** Someone is inside, so the window glows. */
+  lit: boolean;
+  /** Decor ids to draw. */
+  decor: readonly string[];
+  /** 0 to 1: how much of the cottage is up. Below 1 it is drawn half built with a scaffold. */
+  progress?: number;
+  /** Animation frame, for the chimney smoke. */
+  t?: number;
+}
+
+/** A small cottage on a 32 x 22 lot. Everything stays inside the lot so the lanes beside it stay clear. */
+export function cottage(ctx: Ctx, r: Rect, look: CottageLook): void {
+  const { x, y } = r;
+  const done = look.progress === undefined || look.progress >= 1;
+  ctx.save();
+  if (!done) {
+    // Walls and roof rise from the ground.
+    const up = Math.max(0.05, look.progress ?? 0);
+    ctx.beginPath();
+    ctx.rect(x - 1, y + 22 - Math.round(24 * up), 34, 24);
+    ctx.clip();
+  }
+  const roof = look.color;
+  // Walls
+  px(ctx, x + 3, y + 10, 26, 12, '#f1dfb4');
+  px(ctx, x + 3, y + 10, 26, 1, '#d9c28c');
+  px(ctx, x + 3, y + 21, 26, 1, W.dark);
+  px(ctx, x + 2, y + 10, 1, 12, W.dark);
+  px(ctx, x + 29, y + 10, 1, 12, W.dark);
+  // Door
+  px(ctx, x + 13, y + 13, 6, 9, W.dark);
+  px(ctx, x + 14, y + 14, 4, 8, '#7a4f2a');
+  px(ctx, x + 17, y + 18, 1, 1, '#f2c230');
+  // Window
+  px(ctx, x + 5, y + 13, 6, 5, W.dark);
+  px(ctx, x + 6, y + 14, 4, 3, look.lit ? '#ffe27a' : '#9ed2e8');
+  px(ctx, x + 8, y + 14, 1, 3, W.dark);
+  // Round window on the right, kept plain
+  px(ctx, x + 21, y + 13, 6, 5, W.dark);
+  px(ctx, x + 22, y + 14, 4, 3, look.lit ? '#ffe27a' : '#9ed2e8');
+  // Roof: three stepped rows, in the agent's colour
+  px(ctx, x + 1, y + 7, 30, 4, shade(roof, 0.75));
+  px(ctx, x + 4, y + 4, 24, 4, roof);
+  px(ctx, x + 9, y + 1, 14, 4, roof);
+  px(ctx, x + 9, y + 1, 14, 1, 'rgba(255,255,255,.35)');
+  px(ctx, x + 1, y + 10, 30, 1, shade(roof, 0.5));
+  // Chimney
+  px(ctx, x + 22, y - 1, 4, 5, '#8a6a58');
+  px(ctx, x + 22, y - 1, 4, 1, '#6a4e3e');
+  ctx.restore();
+  if (!done) {
+    // Scaffold posts and a plank
+    for (const p of [0, 30]) px(ctx, x + p, y + 4, 2, 18, W.mid);
+    px(ctx, x, y + 12, 32, 1, W.mid);
+    return;
+  }
+  // Smoke only when somebody is home.
+  if (look.lit && look.t !== undefined) {
+    const p = ((look.t >> 1) % 40) / 40;
+    ctx.globalAlpha = 0.6 * (1 - p);
+    px(ctx, x + 23 + Math.sin(p * 7) * 2, y - 4 - p * 9, 3, 3, '#fff');
+    ctx.globalAlpha = 1;
+  }
+  decorate(ctx, r, look);
+}
+
+function decorate(ctx: Ctx, r: Rect, look: CottageLook): void {
+  const { x, y } = r;
+  const has = (id: string): boolean => look.decor.includes(id);
+  if (has('flowerbox')) {
+    px(ctx, x + 5, y + 18, 6, 2, W.mid);
+    for (const [dx, c] of [[5, '#f0a0c0'], [7, '#fff'], [9, '#f2c230']] as const) px(ctx, x + dx, y + 17, 1, 1, c);
+    px(ctx, x + 6, y + 17, 1, 1, '#3f9a52');
+    px(ctx, x + 8, y + 17, 1, 1, '#3f9a52');
+    px(ctx, x + 10, y + 17, 1, 1, '#3f9a52');
+  }
+  if (has('lantern')) {
+    px(ctx, x + 20, y + 11, 1, 3, W.dark);
+    px(ctx, x + 19, y + 14, 3, 3, look.lit ? '#ffd24a' : '#e8b84a');
+    px(ctx, x + 19, y + 14, 3, 1, W.dark);
+    if (look.lit) { ctx.globalAlpha = 0.18; px(ctx, x + 16, y + 11, 9, 9, '#ffd24a'); ctx.globalAlpha = 1; }
+  }
+  if (has('rug')) {
+    px(ctx, x + 11, y + 22, 10, 2, '#e0607e');
+    px(ctx, x + 12, y + 22, 8, 1, '#f4a0b8');
+  }
+  if (has('shrub')) {
+    px(ctx, x + 28, y + 16, 4, 3, '#3f9a52');
+    px(ctx, x + 29, y + 15, 2, 1, '#52b061');
+    px(ctx, x + 28, y + 19, 4, 3, '#a8643a');
+  }
+  if (has('flag')) {
+    px(ctx, x + 15, y - 5, 1, 7, W.dark);
+    px(ctx, x + 16, y - 5, 6, 4, look.color);
+    px(ctx, x + 16, y - 5, 6, 1, 'rgba(255,255,255,.35)');
+  }
+}
+
+/** A lot waiting to be built on. `hover` brightens it and invites a click. */
+export function emptyLot(ctx: Ctx, r: Rect, label: string, hover: boolean): void {
+  lot(ctx, r, label);
+  if (!hover) return;
+  ctx.strokeStyle = '#fffbe0';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([2, 2]);
+  ctx.strokeRect(r.x - 1.5, r.y - 1.5, r.w + 3, r.h + 3);
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(40,30,20,.85)';
+  ctx.fillRect(r.x + 4, r.y + 6, 24, 9);
+  ctx.fillStyle = '#fff6d8';
+  ctx.font = 'bold 6px "Trebuchet MS", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('+ build', r.x + 16, r.y + 12.5);
+}

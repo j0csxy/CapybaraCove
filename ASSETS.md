@@ -6,8 +6,10 @@ The world is drawn in code (`src/render`, `src/world/island.ts`). The capybaras 
 
 | File | Source | Licence |
 | --- | --- | --- |
-| `assets/characters/capybara-reference.png` and the atlas cut from it, `capybara.png` | Character sheet supplied by the project owner | To be confirmed: record the author or generator and its terms before publishing |
-| `assets/characters/capybara-accessories-reference.png` and the layers cut from it, `accessories.png` | Accessory sheet supplied by the project owner | To be confirmed, as above. The glasses and the back view of the cap are drawn in code to match |
+| `assets/characters/capybara-reference.png` and the atlas cut from it, `capybara.png` | Mark (j0csxy) | All rights reserved |
+| `assets/characters/capybara-accessories-reference.png` and the layers cut from it, `accessories.png` | Mark (j0csxy) | All rights reserved. The glasses and the back view of the cap are drawn in code to match |
+
+The code is MIT (see `LICENSE`). The MIT licence does not cover the art in `assets/characters/`: anyone who copies the repo may reuse the code but not these images without Mark's permission.
 
 ## Art references
 

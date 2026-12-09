@@ -44,9 +44,11 @@ Defined in `src/palette.ts`. Use these tokens rather than raw hex values.
 - **Context fills, then the hot spring.** Each worker has a context meter that rises while it works. At 80% it finishes the task in hand, walks to the hot spring and soaks for 9 s while the context is summarised (an `ActorEvent` of `soak`, then `recovered`). Only one agent soaks at a time; the next waits at its desk.
 - **Idle agents nap at the campfire.** After 25 s with nothing to do a worker walks to its own spot by the campfire and lies down (sleepy frame, perfectly still). A new task wakes it and it walks back to its desk first. Dozing at the desk after 12 s is unchanged. This is the only time an idle agent walks, and it happens once per idle spell. Set `TIMING.restAfterMs` very high in `src/agents/actor.ts` to turn it off.
 - All trips share the aisle, so they take turns. Routes live in `src/world/routes.ts` and are checked against the island and every building.
-- Michael never leaves his tent. Home lots are not used yet (Phase 2).
+- Michael stays in his tent during the day; at the end of a session he walks to his own cottage like everyone else.
+- **Homes (Phase 2).** Click an empty lot to build that agent's cottage (3 s, with a scaffold). The roof takes the agent's colour. Finished tasks unlock decor in order: flower box (2), lantern (5), doormat (9), potted shrub (14), roof flag (20). Michael's count is the results he receives. Homes and task counts are saved in the browser (`localStorage`); logic is in `src/world/homes.ts`.
+- **End session / Start session** (button in the side panel). When a session ends, each agent finishes what it is doing, walks to its cottage door and goes inside (not drawn, window lit, smoke from the chimney); with no cottage it naps at the campfire. A napper goes straight home along the south lane. A new session brings everyone back to their desks. Nobody is given work while the session is over.
 - Side panel: the selected agent's status line and context meter. Open the page with `?debug` to reach the actors from the console as `__cove`.
-- `npm test` simulates 40 simultaneous rushes and 5 ten-minute days and fails if two capybaras ever come within 12 px, if two share the spring, or if a napper moves.
+- `npm test` simulates 40 simultaneous rushes and 5 ten-minute days and fails if two capybaras ever come within 12 px, if two share the spring, or if a napper or someone indoors moves. It also runs the evening (end session, everyone home, new session) with all, some and no cottages.
 
 ## Tone
 

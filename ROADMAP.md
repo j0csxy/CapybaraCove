@@ -19,10 +19,10 @@ Each phase adds a new kind of place to the island and a new idea to the agent ha
 - [ ] Autonomy levels, with approvals for spend and destructive actions
 
 ## Phase 2: Homes
-- [ ] Click a lot to build a cottage
-- [ ] A home holds the agent's memory folder and workspace
-- [ ] Decor unlocked by finished work
-- [ ] Capybaras walk home at the end of a session
+- [x] Click a lot to build a cottage (saved in the browser)
+- [ ] A home holds the agent's memory folder and workspace (the path is shown in the side panel; the folder itself is created once real adapters exist, Phase 1)
+- [x] Decor unlocked by finished work (flower box, lantern, doormat, potted shrub, roof flag)
+- [x] Capybaras walk home at the end of a session (End session / Start session button)
 
 ## Phase 3: Gardens and farm
 - [ ] Long-running tasks grow as plants in the community garden

@@ -28,7 +28,7 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 
 or switch the VS Code terminal to Command Prompt, which has no such restriction.
 
-Open `prototype/capybara-cove.html` in a browser for the fuller single-file demo: walking capybaras, a campfire, a hot spring, a dock and the empty home lots.
+Open `prototype/capybara-cove.html` in a browser for the fuller single-file demo: walking capybaras, a campfire, a hot spring, a dock and the empty home lots (the app in `src/` goes further: click a lot to build a cottage).
 
 | Script | What it does |
 | --- | --- |
@@ -80,4 +80,4 @@ capybara-cove/
 
 ## Credits and licensing
 
-The code is MIT. The concept of a pixel-art office floor run by an orchestrator agent is inspired by [Munder Difflin](https://github.com/HarnessMD/munder-difflin); no code is copied from it. See [ASSETS.md](ASSETS.md) before adding any third-party art.
+The code is MIT. The character art in `assets/characters/` is by Mark (j0csxy) and is all rights reserved, so it is not covered by the MIT licence. The concept of a pixel-art office floor run by an orchestrator agent is inspired by [Munder Difflin](https://github.com/HarnessMD/munder-difflin); no code is copied from it. See [ASSETS.md](ASSETS.md) before adding any third-party art.

@@ -5,6 +5,7 @@
  *   to Michael   along the lane between the desk rows
  *   to the spring   up the aisle and along the north edge of the office
  *   to the campfire   down the aisle and along the south edge of the office
+ *   to a cottage   down the aisle, along the south lane and up the gap beside the lot to the doorstep
  */
 import { WORLD } from '../config';
 import type { Point } from '../agents/actor';
@@ -82,4 +83,42 @@ export function routeToSpring(agentId: string): Point[] {
     { x: sp.x - 12, y: NORTH_Y },
     spot,
   ];
+}
+
+/** The spot in front of a cottage door where an agent stands before going in. */
+export function doorstep(agentId: string): Point | undefined {
+  const lot = zoneById(`home-${agentId}`)?.rect;
+  return lot ? { x: lot.x + 16, y: lot.y + 30 } : undefined;
+}
+
+/** The last stretch: along the south lane, up the gap beside the lot (the last lot uses its left side) and to the door. */
+function cottageTail(agentId: string): Point[] {
+  const lot = zoneById(`home-${agentId}`)?.rect;
+  const step = doorstep(agentId);
+  if (!lot || !step) return [];
+  const gap = lot.x + (agentId === 'yuzu' ? -10 : 42);
+  return [{ x: gap, y: SOUTH_Y }, { x: gap, y: step.y }, step];
+}
+
+/** Points from an agent's seat (excluded) to its cottage door (last). */
+export function routeToCottage(agentId: string): Point[] {
+  const tail = cottageTail(agentId);
+  if (!tail.length) return [];
+  if (agentId === 'michael') {
+    const boss = zoneById('tent-michael')?.seat;
+    if (!boss) return [];
+    return [{ x: boss.x - 26, y: boss.y }, { x: AISLE_X, y: LANE_Y }, { x: AISLE_X, y: SOUTH_Y }, ...tail];
+  }
+  const seat = seatOf(agentId);
+  if (!seat) return [];
+  const aisle = aisleOf(agentId);
+  return [{ x: aisle, y: seat.y }, { x: aisle, y: SOUTH_Y }, ...tail];
+}
+
+/** From a napping spot straight to the cottage along the south lane, without going back to the desk first. */
+export function routeRestToCottage(agentId: string): Point[] {
+  const spot = restSpot(agentId);
+  const tail = cottageTail(agentId);
+  if (!spot || !tail.length) return [];
+  return [{ x: spot.x, y: SOUTH_Y }, ...tail];
 }
